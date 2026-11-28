@@ -362,7 +362,7 @@ public static class StyleSkillText
     }
 
     /// <summary>The current section's start marker line (SPEC 22.5).</summary>
-    public const string MeetingStartMarker = "<!-- clippy:meeting-times v2 -->";
+    public const string MeetingStartMarker = "<!-- clippy:meeting-times v3 -->";
     /// <summary>Any version's start marker line starts with this (after trimming).</summary>
     public const string MeetingMarkerPrefix = "<!-- clippy:meeting-times";
     public const string MeetingEndMarker = "<!-- /clippy:meeting-times -->";
@@ -388,15 +388,17 @@ public static class StyleSkillText
                + MeetingSection(displayName, meetingPhrasing);
     }
 
-    // One piece per bullet. v2 (SPEC 22.5): the last bullet tells Claude Code to call create_meeting_draft with reply_to_id.
+    // One piece per bullet (SPEC 21.7, v3).
     private static string[] MeetingBullets(string name) =>
     [
-        "- Never make up times or guess " + name + "'s availability. Get them from the Clippy's Revenge MCP server: call `find_free_times` with the people who should attend (the sender, plus the others on the email when they are invited too), `duration_minutes` from the email (60 when it doesn't say), and `offer_cet: true` when the person you are writing to is in Europe.",
-        "- Paste the tool's `offer_text` unchanged, one option per line, so " + name + " can delete the lines that don't suit:\n\n  ```\n  1. Tue 11/18  10:00–11:00 PT  (19:00–20:00 CET)\n  2. Wed 11/19  14:00–15:00 PT  (23:00–00:00 CET)\n  ```\n",
-        "- The options are already ranked: times right before or after " + name + "'s meetings come first, then times next to tentative meetings, then the rest, each group in date order. Don't reorder them.",
-        "- For someone in Europe, each option also shows the time in CET (always labelled CET, also in summer). Options between 08:00 and 18:00 CET come first. If there aren't enough, the others follow in a second list headed \"Outside European office hours:\"; translate that heading into the language of the reply.",
+        "- Never make up times or guess " + name + "'s availability. Get them from the Clippy's Revenge MCP server: call `find_free_times` with the people who should attend (the sender, plus the others on the email when they are invited too) and `duration_minutes` from the email (60 when it doesn't say). Clippy looks up the time zones of attendees outside " + name + "'s organization itself and lists them in `recipient_zones`. If the email says where someone is and `recipient_zones` shows no zone or a different one, call it again with `time_zones` (for example `\"ET\"` or `\"Asia/Tokyo\"`); set `offer_cet: true` for someone in Europe whose zone Clippy doesn't know.",
+        "- Paste the tool's `offer_text` unchanged, one option per line, so " + name + " can delete the lines that don't suit:\n\n  ```\n  1. Tue 12/2  10:00–11:00 PT  (13:00–14:00 ET, 19:00–20:00 CET)\n  2. Wed 12/3  08:00–09:00 PT  (11:00–12:00 ET, 17:00–18:00 CET)\n  ```\n",
+        "- The options are already ranked: times right before or after " + name + "'s meetings or at the start or end of " + name + "'s working day come first, then times next to tentative meetings, then the rest, each group in date order. Don't reorder them.",
+        "- With people outside " + name + "'s organization, the options are spread over at least two days when the calendar allows, with at most half of them (rounded up) on any one day.",
+        "- Each option also shows the time in the other attendees' time zones (at most three; CET is always labelled CET, also in summer). Options between 08:00 and 18:00 in all of those zones come first. If there aren't enough, the others follow in a second list headed \"Outside European office hours:\" (when all of those zones are in Europe) or \"Outside office hours in some time zones:\"; translate that heading into the language of the reply.",
         "- If `find_free_times` finds no time or isn't available, write that " + name + " will suggest times, and list none.",
         "- When " + name + " picks one of the offered times (for example \"make the invite for option 2\"), call `create_meeting_draft` with that option's start and end, the attendees, a subject, and `reply_to_id` set to the `id` of the email that asked for the meeting. Clippy saves the invite unsent in the calendar, marks it \"Clippy draft invite\" and leaves a note in Drafts; " + name + " adds the Teams or Zoom link in Outlook and sends it. Never create an invite unless " + name + " asks.",
+        "- When " + name + " says Clippy has someone's time zone wrong, call `set_domain_time_zone` with that person's email domain and the right zone; Clippy then uses it for everyone at that domain.",
     ];
 
     /// <summary>The fixed section of SPEC 21.7, from the start marker line through the end marker line plus "\n".</summary>
