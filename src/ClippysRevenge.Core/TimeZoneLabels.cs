@@ -51,6 +51,15 @@ public static class TimeZoneLabels
             + abs.Minutes.ToString("00", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>SPEC 21.5: "UTC" for zero, else "UTC" + "+"/"-" + hours without leading zero + (":mm" when minutes != 0).</summary>
+    public static string OffsetLabel(TimeSpan offset)
+    {
+        if (offset == TimeSpan.Zero) return "UTC";
+        var abs = offset < TimeSpan.Zero ? offset.Negate() : offset;
+        var s = "UTC" + (offset < TimeSpan.Zero ? "-" : "+") + ((int)abs.TotalHours).ToString(CultureInfo.InvariantCulture);
+        return abs.Minutes != 0 ? s + ":" + abs.Minutes.ToString("00", CultureInfo.InvariantCulture) : s;
+    }
+
     public static string Resolve(string? overrideLabel, TimeZoneInfo tz, DateTime? at = null)
     {
         ArgumentNullException.ThrowIfNull(tz);

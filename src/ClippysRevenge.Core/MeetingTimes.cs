@@ -7,11 +7,30 @@ namespace ClippysRevenge.Core;
 /// <summary>The owner's calendar as read from their free/busy string (SPEC 21.2). Local wall-clock times.</summary>
 public sealed class OwnerCalendar
 {
-    private OwnerCalendar(bool isKnown, IReadOnlyList<TimeRange> busy, IReadOnlyList<TimeRange> tentative)
+    private OwnerCalendar(bool isKnown, IReadOnlyList<TimeRange> busy, IReadOnlyList<TimeRange> tentative,
+        int? workStartHour = null, int? workEndHour = null)
     {
         IsKnown = isKnown;
         Busy = busy;
         Tentative = tentative;
+        WorkStartHour = workStartHour;
+        WorkEndHour = workEndHour;
+    }
+
+    /// <summary>Set by WithWorkHours; null on FromFreeBusy results and Unknown.</summary>
+    public int? WorkStartHour { get; }
+
+    public int? WorkEndHour { get; }
+
+    /// <summary>A copy with the same IsKnown/Busy/Tentative and the work hours set (SPEC 21.2 day edge).</summary>
+    public OwnerCalendar WithWorkHours(int startHour, int endHour)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(startHour, 0);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(startHour, 23);
+        ArgumentOutOfRangeException.ThrowIfLessThan(endHour, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(endHour, 24);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(endHour, startHour);
+        return new OwnerCalendar(IsKnown, Busy, Tentative, startHour, endHour);
     }
 
     /// <summary>IsKnown = false, no runs. Every tier is None.</summary>
@@ -70,7 +89,7 @@ public sealed class OwnerCalendar
         new(start.AddMinutes((double)from * interval), start.AddMinutes((double)to * interval));
 }
 
-public enum MeetingTier { Busy = 0, Tentative = 1, None = 2 }
+public enum MeetingTier { Busy = 0, DayEdge = 1, Tentative = 2, None = 3 }
 
 public readonly record struct RankedRange(TimeRange Range, MeetingTier Tier);
 
@@ -78,13 +97,30 @@ public static class MeetingRanking
 {
     public const int AdjacencyToleranceMinutes = 15;
 
-    /// <summary>"busy" | "tentative" | "none" (the JSON value of `adjacent`, SPEC 11.8).</summary>
+    /// <summary>"busy" | "day_edge" | "tentative" | "none" (the JSON value of `adjacent`, SPEC 11.8).</summary>
     public static string Name(MeetingTier tier) => tier switch
     {
         MeetingTier.Busy => "busy",
+        MeetingTier.DayEdge => "day_edge",
         MeetingTier.Tentative => "tentative",
         _ => "none",
     };
+
+    /// <summary>Busy, DayEdge → 0; Tentative → 1; None → 2 (SPEC 21.2 rank groups).</summary>
+    public static int Group(MeetingTier tier) => tier switch
+    {
+        MeetingTier.Busy or MeetingTier.DayEdge => 0,
+        MeetingTier.Tentative => 1,
+        _ => 2,
+    };
+
+    /// <summary>SPEC 21.2 day edge: owner known, work hours set, starts at the work start or ends at the work end.</summary>
+    public static bool IsDayEdge(TimeRange r, OwnerCalendar owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (!owner.IsKnown || owner.WorkStartHour is not { } s || owner.WorkEndHour is not { } e) return false;
+        return r.Start == r.Start.Date.AddHours(s) || r.End == r.End.AddTicks(-1).Date.AddHours(e);
+    }
 
     /// <summary>SPEC 21.2 adjacency. Overlap is never adjacent.</summary>
     public static bool IsAdjacent(TimeRange r, TimeRange ownerInterval)
@@ -105,6 +141,7 @@ public static class MeetingRanking
         if (!owner.IsKnown) return MeetingTier.None;
         foreach (var b in owner.Busy)
             if (IsAdjacent(r, b)) return MeetingTier.Busy;
+        if (IsDayEdge(r, owner)) return MeetingTier.DayEdge;
         foreach (var t in owner.Tentative)
             if (IsAdjacent(r, t)) return MeetingTier.Tentative;
         return MeetingTier.None;
@@ -117,7 +154,7 @@ public static class MeetingRanking
         ArgumentNullException.ThrowIfNull(owner);
         return ranges
             .Select(r => new RankedRange(r, TierOf(r, owner)))
-            .OrderBy(x => x.Tier)
+            .OrderBy(x => Group(x.Tier))
             .ThenBy(x => x.Range.Start)
             .ToList();
     }
@@ -135,6 +172,9 @@ public sealed record MeetingOffer(int N, TimeRange Range, MeetingTier Tier, Meet
 {
     /// <summary>"main" | "outside_hours" (SPEC 11.8 `list`).</summary>
     public string ListName => List == MeetingOfferList.Main ? "main" : "outside_hours";
+
+    /// <summary>The option in each shown zone, in shown order (SPEC 21.11). Empty without shown zones.</summary>
+    public IReadOnlyList<ZonedTime> Zones { get; init; } = [];
 }
 
 public sealed record MeetingOfferSet(IReadOnlyList<MeetingOffer> Main, IReadOnlyList<MeetingOffer> OutsideHours,
@@ -148,8 +188,19 @@ public sealed record MeetingOfferSet(IReadOnlyList<MeetingOffer> Main, IReadOnly
     /// <summary>Main then OutsideHours (numbering order).</summary>
     public IReadOnlyList<MeetingOffer> All => Main.Concat(OutsideHours).ToList();
 
+    /// <summary>The shown zones, west to east (SPEC 21.11). Empty when none.</summary>
+    public IReadOnlyList<OfferZone> ShownZones { get; init; } = [];
+
+    /// <summary>True when ShownZones is empty or every shown zone is European.</summary>
+    public bool OutsideHoursIsEuropean => ShownZones.All(z => z.European);
+
+    public string OutsideHeading(string? europeanHeading, string? otherHeading) =>
+        OutsideHoursIsEuropean
+            ? MeetingOffers.Heading(europeanHeading, MeetingOffers.OutsideHoursHeading)
+            : MeetingOffers.Heading(otherHeading, MeetingOffers.OtherZonesHeading);
+
     /// <summary>SPEC 21.5 text form. "" when Count == 0.</summary>
-    public string ToText(string? outsideHoursHeading = null)
+    public string ToText(string? europeanHeading = null, string? otherHeading = null)
     {
         if (Count == 0) return "";
         var sb = new StringBuilder();
@@ -157,7 +208,7 @@ public sealed record MeetingOfferSet(IReadOnlyList<MeetingOffer> Main, IReadOnly
         if (OutsideHours.Count > 0)
         {
             if (Main.Count > 0) sb.Append("\n\n");
-            sb.Append(MeetingOffers.Heading(outsideHoursHeading)).Append('\n');
+            sb.Append(OutsideHeading(europeanHeading, otherHeading)).Append('\n');
             sb.Append(string.Join("\n", OutsideHours.Select(o => o.Line)));
         }
 
@@ -172,6 +223,7 @@ public static class MeetingOffers
     public const int EuropeEndHour = 18;
     public const int MaxHeadingLength = 80;
     public const string OutsideHoursHeading = "Outside European office hours:";
+    public const string OtherZonesHeading = "Outside office hours in some time zones:";
     public const string CetLabel = "CET";
 
     /// <summary>SPEC 21.3 candidates, ordered by Start, duplicates removed.</summary>
@@ -216,54 +268,106 @@ public static class MeetingOffers
 
     private static bool Overlaps(TimeRange a, TimeRange b) => a.Start < b.End && b.Start < a.End;
 
-    /// <summary>The whole SPEC 21.3 + 21.4 pipeline.</summary>
+    /// <summary>SPEC 21.12 day cap: (count + 1) / 2.</summary>
+    public static int DayCap(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return (count + 1) / 2;
+    }
+
+    /// <summary>SPEC 21.12: passes 1-4; dayCap null skips passes 1 and 3.</summary>
+    public static (IReadOnlyList<RankedRange> Main, IReadOnlyList<RankedRange> Second) SelectLists(
+        IReadOnlyList<TimeRange> inHours, IReadOnlyList<TimeRange> outHours, OwnerCalendar owner, int count, int? dayCap)
+    {
+        ArgumentNullException.ThrowIfNull(inHours);
+        ArgumentNullException.ThrowIfNull(outHours);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        if (dayCap is { } dc) ArgumentOutOfRangeException.ThrowIfLessThan(dc, 1);
+
+        var rIn = MeetingRanking.Rank(inHours, owner);
+        var rOut = MeetingRanking.Rank(outHours, owner);
+        var taken = new List<(RankedRange R, bool InMain)>();
+        var perDay = new Dictionary<DateTime, int>();
+
+        void Pass(IReadOnlyList<RankedRange> ranked, bool inMain, bool capped)
+        {
+            foreach (var c in ranked)
+            {
+                if (taken.Count >= count) break;
+                if (taken.Any(t => Overlaps(t.R.Range, c.Range))) continue;
+                var day = c.Range.Start.Date;
+                perDay.TryGetValue(day, out var used);
+                if (capped && used >= dayCap!.Value) continue;
+                taken.Add((c, inMain));
+                perDay[day] = used + 1;
+            }
+        }
+
+        if (dayCap is not null) Pass(rIn, true, true);
+        Pass(rIn, true, false);
+        if (dayCap is not null) Pass(rOut, false, true);
+        Pass(rOut, false, false);
+
+        IReadOnlyList<RankedRange> Pick(bool inMain) => taken.Where(t => t.InMain == inMain).Select(t => t.R)
+            .OrderBy(x => MeetingRanking.Group(x.Tier)).ThenBy(x => x.Range.Start).ToList();
+        return (Pick(true), Pick(false));
+    }
+
+    /// <summary>Pre-M21 pipeline: CET only, no day cap.</summary>
     public static MeetingOfferSet Build(IReadOnlyList<TimeRange> freeBlocks, OwnerCalendar owner, int durationMinutes,
         int count, TimeZoneInfo localZone, string? labelOverride, bool europe, TimeZoneInfo? centralEurope)
+    {
+        IReadOnlyList<OfferZone> forced = europe && centralEurope is not null
+            ? [new OfferZone("Europe/Berlin", centralEurope, CetLabel, true)]
+            : [];
+        return Build(freeBlocks, owner, durationMinutes, count, localZone, labelOverride,
+            new MeetingOfferOptions(forced, [], false, europe && centralEurope is null));
+    }
+
+    /// <summary>The M21 pipeline (SPEC 21.3, 21.11, 21.12).</summary>
+    public static MeetingOfferSet Build(IReadOnlyList<TimeRange> freeBlocks, OwnerCalendar owner, int durationMinutes,
+        int count, TimeZoneInfo localZone, string? labelOverride, MeetingOfferOptions options)
     {
         ArgumentNullException.ThrowIfNull(freeBlocks);
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(localZone);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfLessThan(durationMinutes, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
 
-        var cetMissing = europe && centralEurope is null;
         var cands = Candidates(freeBlocks, durationMinutes);
-        if (cands.Count == 0) return new MeetingOfferSet(Array.Empty<MeetingOffer>(), Array.Empty<MeetingOffer>(), false, cetMissing);
+        if (cands.Count == 0)
+            return new MeetingOfferSet(Array.Empty<MeetingOffer>(), Array.Empty<MeetingOffer>(), false, options.CetMissing);
 
-        var cetShown = false;
-        if (europe && centralEurope is not null)
+        var shown = OfferZones.Choose(options.ForcedZones, options.AttendeeZones, localZone, cands[0].Start);
+        IReadOnlyList<TimeRange> inHours = cands;
+        IReadOnlyList<TimeRange> outHours = Array.Empty<TimeRange>();
+        if (shown.Count > 0)
         {
-            var t0 = cands[0].Start;
-            var off0 = localZone.GetUtcOffset(t0);
-            var cetOff = centralEurope.GetUtcOffset(new DateTimeOffset(t0, off0));
-            cetShown = off0 != cetOff;
-        }
-
-        DateTime ToCet(DateTime x) =>
-            TimeZoneInfo.ConvertTime(new DateTimeOffset(x, localZone.GetUtcOffset(x)), centralEurope!).DateTime;
-
-        IReadOnlyList<RankedRange> main;
-        IReadOnlyList<RankedRange> second = Array.Empty<RankedRange>();
-        if (!cetShown)
-        {
-            main = Select(cands, owner, count);
-        }
-        else
-        {
-            var inHours = new List<TimeRange>();
-            var outHours = new List<TimeRange>();
+            var i = new List<TimeRange>();
+            var o = new List<TimeRange>();
             foreach (var c in cands)
             {
-                var cs = ToCet(c.Start);
-                var ce = ToCet(c.End);
-                if (cs >= cs.Date.AddHours(EuropeStartHour) && ce <= cs.Date.AddHours(EuropeEndHour)) inHours.Add(c);
-                else outHours.Add(c);
+                var ok = true;
+                foreach (var z in shown)
+                {
+                    var zt = OfferZones.ToZone(c, localZone, z).Range;
+                    if (zt.Start < zt.Start.Date.AddHours(EuropeStartHour) || zt.End > zt.Start.Date.AddHours(EuropeEndHour))
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+
+                (ok ? i : o).Add(c);
             }
 
-            main = Select(inHours, owner, count);
-            if (main.Count < count)
-                second = Select(outHours, owner, count - main.Count, main.Select(m => m.Range).ToList());
+            inHours = i;
+            outHours = o;
         }
+
+        var (main, second) = SelectLists(inHours, outHours, owner, count, options.SpreadDays ? DayCap(count) : null);
 
         var mainOffers = new List<MeetingOffer>();
         var secondOffers = new List<MeetingOffer>();
@@ -278,33 +382,66 @@ public static class MeetingOffers
             {
                 n++;
                 var label = TimeZoneLabels.Resolve(labelOverride, localZone, rr.Range.Start);
-                TimeRange? cet = cetShown ? new TimeRange(ToCet(rr.Range.Start), ToCet(rr.Range.End)) : null;
-                target.Add(new MeetingOffer(n, rr.Range, rr.Tier, list, cet, FormatLine(n, rr.Range, label, cet)));
+                var zones = shown.Select(z => OfferZones.ToZone(rr.Range, localZone, z)).ToList();
+                TimeRange? cet = zones.FirstOrDefault(z => z.Label == CetLabel) is { Label: not null } hit ? hit.Range : null;
+                target.Add(new MeetingOffer(n, rr.Range, rr.Tier, list, cet, FormatLine(n, rr.Range, label, zones))
+                {
+                    Zones = zones,
+                });
             }
         }
 
-        return new MeetingOfferSet(mainOffers, secondOffers, cetShown, cetMissing);
+        return new MeetingOfferSet(mainOffers, secondOffers, shown.Any(z => z.Label == CetLabel), options.CetMissing)
+        {
+            ShownZones = shown,
+        };
     }
 
-    /// <summary>SPEC 21.5 line. cet null gives no CET part.</summary>
-    public static string FormatLine(int n, TimeRange range, string? localLabel, TimeRange? cet)
+    /// <summary>SPEC 21.5 M21 line.</summary>
+    public static string FormatLine(int n, TimeRange range, string? localLabel, IReadOnlyList<ZonedTime> zones)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(n, 1);
+        ArgumentNullException.ThrowIfNull(zones);
         if (range.End <= range.Start) throw new ArgumentException("Range end must be after its start.", nameof(range));
-        if (cet is { } c && c.End <= c.Start) throw new ArgumentException("CET end must be after its start.", nameof(cet));
+        foreach (var z in zones)
+        {
+            if (z.Range.End <= z.Range.Start) throw new ArgumentException("Zone range end must be after its start.", nameof(zones));
+            if (string.IsNullOrWhiteSpace(z.Label)) throw new ArgumentException("Zone label must not be blank.", nameof(zones));
+        }
 
         var ci = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
         sb.Append(ci, $"{n}. {range.Start:ddd} {range.Start:M/d}  {range.Start:HH:mm}–{range.End:HH:mm}");
         if (!string.IsNullOrWhiteSpace(localLabel)) sb.Append(' ').Append(localLabel.Trim());
-        if (cet is { } cc) sb.Append(ci, $"  ({cc.Start:HH:mm}–{cc.End:HH:mm} {CetLabel})");
+        if (zones.Count > 0)
+        {
+            sb.Append("  (");
+            for (var i = 0; i < zones.Count; i++)
+            {
+                var z = zones[i];
+                if (i > 0) sb.Append(", ");
+                if (z.Range.Start.Date != range.Start.Date) sb.Append(ci, $"{z.Range.Start:ddd} ");
+                sb.Append(ci, $"{z.Range.Start:HH:mm}–{z.Range.End:HH:mm} {z.Label.Trim()}");
+            }
+
+            sb.Append(')');
+        }
+
         return sb.ToString();
     }
 
-    /// <summary>SPEC 21.4 heading rule: the cleaned model heading, or OutsideHoursHeading when it's null/invalid.</summary>
-    public static string Heading(string? modelHeading)
+    /// <summary>Pre-M21 line: zones = cet is { } c ? [new ZonedTime(c, CetLabel)] : [].</summary>
+    public static string FormatLine(int n, TimeRange range, string? localLabel, TimeRange? cet) =>
+        FormatLine(n, range, localLabel, cet is { } c ? new[] { new ZonedTime(c, CetLabel) } : Array.Empty<ZonedTime>());
+
+    /// <summary>Pre-M21: Heading(modelHeading, OutsideHoursHeading).</summary>
+    public static string Heading(string? modelHeading) => Heading(modelHeading, OutsideHoursHeading);
+
+    /// <summary>SPEC 21.4 heading rule: the cleaned model heading, or fallback when it's null/invalid.</summary>
+    public static string Heading(string? modelHeading, string fallback)
     {
-        if (modelHeading is null) return OutsideHoursHeading;
+        ArgumentException.ThrowIfNullOrWhiteSpace(fallback);
+        if (modelHeading is null) return fallback;
 
         var sb = new StringBuilder(modelHeading.Length);
         for (var pos = 0; pos < modelHeading.Length;)
@@ -335,7 +472,7 @@ public static class MeetingOffers
 
         var cleaned = collapsed.ToString().Replace("<", "").Replace(">", "").Replace("[", "").Replace("]", "").Trim();
         if (cleaned.Length < 1 || cleaned.Length > MaxHeadingLength || !cleaned.Any(char.IsLetter))
-            return OutsideHoursHeading;
+            return fallback;
         return cleaned.EndsWith(':') ? cleaned : cleaned + ":";
     }
 }
@@ -372,7 +509,8 @@ public static partial class MeetingTimesHtml
     }
 
     /// <summary>SPEC 21.6 insertion of the offer lines into sanitized HTML.</summary>
-    public static string Insert(string sanitizedHtml, MeetingOfferSet offers, string? outsideHoursHeading = null)
+    public static string Insert(string sanitizedHtml, MeetingOfferSet offers, string? outsideHoursHeading = null,
+        string? otherHeading = null)
     {
         ArgumentNullException.ThrowIfNull(sanitizedHtml);
         ArgumentNullException.ThrowIfNull(offers);
@@ -383,7 +521,7 @@ public static partial class MeetingTimesHtml
         if (offers.OutsideHours.Count > 0)
         {
             if (offers.Main.Count > 0) block.Append("<br><br>");
-            block.Append(Esc(MeetingOffers.Heading(outsideHoursHeading))).Append("<br>");
+            block.Append(Esc(offers.OutsideHeading(outsideHoursHeading, otherHeading))).Append("<br>");
             block.Append(string.Join("<br>", offers.OutsideHours.Select(o => Esc(o.Line))));
         }
 
