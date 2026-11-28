@@ -135,7 +135,7 @@ public static class DraftAttachmentPlan
         return p;
     }
 
-    /// <summary>SPEC 26.3 sender rule (see OrgDomains.IsInternal): sender is the own SMTP, the shared mailbox's address (mailbox != ""), or an
+    /// <summary>SPEC 26.3 sender rule: sender is the own SMTP, the shared mailbox's address (mailbox != ""), or an
     /// address whose domain equals the own SMTP's domain or ends with "." + it. Case-insensitive. False for a
     /// sender that isn't an SMTP address (MailAddresses.LooksLikeSmtp) and when nothing matches.</summary>
     public static bool MayOpenShared(string? senderEmail, AiIdentity identity, string mailbox)
@@ -146,10 +146,6 @@ public static class DraftAttachmentPlan
         return OrgDomains.IsInternal(sender, identity?.OwnSmtp, string.IsNullOrEmpty(mailbox) ? null : mailbox);
     }
 
-<<<<<<< HEAD
-    /// <summary>Well-known consumer mail domains (SPEC 26.3), kept in OrgDomains.</summary>
-    public static IReadOnlyList<string> ConsumerMailDomains => OrgDomains.ConsumerMailDomains;
-=======
     /// <summary>Well-known consumer mail domains (SPEC 26.3): never treated as the user's organization.</summary>
     public static IReadOnlyList<string> ConsumerMailDomains => OrgDomains.ConsumerMailDomains;
 
@@ -186,7 +182,6 @@ public static class DraftAttachmentPlan
             if (before && after) return true;
             from = i + 1;
         }
->>>>>>> chain/m21-1
         return false;
     }
 }
