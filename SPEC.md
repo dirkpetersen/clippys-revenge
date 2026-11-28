@@ -163,6 +163,13 @@ src/ClippysRevenge.Core/        net10.0: no Windows, no COM, testable on Linux/W
     MeetingTimes.cs         owner calendar tiers, ranking, exact-length options, the offer line format, the
                             European office-hours split, HTML insertion at [[meeting_times]] (§21)
     SenderRegion.cs         "is the sender in Europe" from the Date header offset and the domain TLD; the CET zone (§21.4)
+    OrgDomains.cs           internal/external rule, consumer mail domains, domain normalizing (§21.10, §26.3; M21)
+    ZoneTable.cs            known zones (IANA, Windows, label), country domains, zone names from the user (§21.10; M21)
+    ZoneInference.cs        Date offset -> zone inference, ZoneSampling.Pick (§21.10; M21)
+    ZoneDirectory.cs        per-domain zone lookup: user, headers (on-demand sampling), country table; IDateOffsetSource (§21.10; M21)
+    EmailIndex.Zones.cs     partial EmailIndex: domain_zone_obs / domain_zones (§9.1 schema 6; M21)
+    MeetingZones.cs         OfferZone, OfferZones.Choose, ZonedTime (§21.11; M21)
+    DomainZoneTool.cs       set_domain_time_zone logic (§21.13; M21)
     DraftMeetingTimes.cs    AI-draft step 6a: attendees, range, free/busy reads, offers or placeholder (§21.6, M13.4)
     EmailStats.cs           email_stats grouping and merging (§11.11, M14)
     IndexQuery.cs           query_index: read-only connection, temp views, authorizer, limits (§11.12, M14)
@@ -276,6 +283,7 @@ src/ClippysRevenge.App/         net10.0-windows (WinExe): COM, tray, host
     OutlookMailSource.cs    IMailSource over OutlookWorker/OutlookMail
     OutlookDraftWriter.cs   IDraftWriter on OutlookWorker + OutlookMail.CreateDraft
     OutlookFreeBusySource.cs IFreeBusySource on OutlookWorker
+    OutlookDateOffsetSource.cs IDateOffsetSource: Date header offsets of own-index items, nothing else kept (§21.10; M21)
     McpTools.cs             [McpServerToolType] tool definitions
     McpTools.Index.cs       partial: email_stats and query_index (§11.11, §11.12, M14.3)
     AttachmentTools.cs      the attachment tools (get_attachment, save_attachments, attachment_link; the last only
@@ -1323,7 +1331,28 @@ draft whose prompt held attachment text (§27.2, decided by the user
 2026-11-16). Shared indexes get both tables by migration but never a row.
 A schema-4 file gets only step 5; rows of every other table are untouched.
 
-Same migration rules for both. There is **no attachment content column, ever**. The FTS table is
+**Schema version 6 (M21, recipient time zones).** Adds (§21.10):
+
+```sql
+CREATE TABLE IF NOT EXISTS domain_zone_obs (      -- one row per own-index email whose Date header Clippy read
+  email_id INTEGER PRIMARY KEY REFERENCES emails(id) ON DELETE CASCADE,
+  domain TEXT NOT NULL,          -- the sender's domain, lower-case
+  offset_minutes INTEGER,        -- the Date header's UTC offset; NULL = none / unknown / unparsable
+  observed INTEGER NOT NULL);    -- unix seconds UTC: the email's event_time
+CREATE INDEX IF NOT EXISTS ix_dzo_domain ON domain_zone_obs(domain);
+CREATE TABLE IF NOT EXISTS domain_zones (         -- the zone in effect per domain
+  domain TEXT PRIMARY KEY,
+  zone_id TEXT NOT NULL,         -- IANA or Windows id, or 'UTC+hh:mm' / 'UTC-hh:mm'
+  source TEXT NOT NULL,          -- 'headers' | 'user' ('tld' is computed, never stored)
+  samples INTEGER NOT NULL,      -- usable observations behind a 'headers' row; 0 for 'user'
+  updated INTEGER NOT NULL);     -- unix seconds UTC
+```
+
+No header text, address or subject is stored; rows are written to the
+own index only. A schema-5 file gets only step 6. Retention: §21.10
+"Storage".
+
+Same migration rules for all of them. There is **no attachment content column, ever**. The FTS table is
 **external-content**: the text is stored once, in `emails`, and
 `snippet()` still works. `id` is an explicit `INTEGER PRIMARY KEY` because
 `VACUUM` may renumber implicit rowids, which would break the FTS mapping.
@@ -1773,10 +1802,42 @@ AI drafts (§19) use the same path with the `ai` marker.
 Sets `IncludeRecurrences` **before** `Sort` and `Restrict`. Capped at 500
 items. With `mailbox`, it reads that mailbox's calendar.
 
-### 11.8 `find_free_times(recipients, duration_minutes=60, days_ahead=10, date_from?, earliest_hour?, latest_hour?, business_days_only?, include_me=true, max_suggestions=5, mailbox?, offer_cet=false)`
+### 11.8 `find_free_times(recipients, duration_minutes=60, days_ahead=10, date_from?, earliest_hour?, latest_hour?, business_days_only?, include_me=true, max_suggestions=5, mailbox?, offer_cet=false, time_zones?)`
 
 Unset optional arguments fall back to the tray settings. `days_ahead` is
 capped at 60.
+
+**M21 additions** (§21.10–§21.12; details in the M21.5 brief):
+- `time_zones` (optional string): up to 3 zone names separated by `,`
+  or `;` (§21.10 "Zone names from the user"), checked before Outlook is
+  called; blank entries are ignored. More than 3:
+  `time_zones takes at most 3 time zones.`; an unknown one: the
+  `Unknown time zone "<input>". …` text of §21.13. They are forced
+  zones (§21.11), before CET from `offer_cet`.
+- The own SMTP (`GetCurrentUserAsync(Interactive)`, at most once per
+  call, also when `mailbox` is set or `include_me` is false) decides which
+  recipients are external (`OrgDomains.IsInternal`, with the shared
+  mailbox's address as the mailbox address). The owner is never a
+  recipient here.
+- When there is at least one free block, the external recipients' zones
+  are resolved (`ZoneDirectory.ResolveAsync`, `Interactive`, which may
+  read up to 12 `Date` headers) and shown (§21.11); with external
+  recipients the day cap applies (§21.12). Step 5's ranking has the
+  `day_edge` tier (§21.2).
+- New result field `recipient_zones`: one entry per external recipient,
+  in recipient order, `{"email","zone","label","source"}` with `zone`
+  the zone id or null, `label` the table label or the offset label at
+  the first offer's start (now when there is none) or null, `source`
+  `user`, `headers`, `tld` or `none`. Empty when there is no free block
+  (zones are only resolved when there is something to offer) or no
+  external recipient.
+- `adjacent` may be `day_edge`.
+- Tool description (M21, replaces the earlier one):
+  `Finds meeting times when everyone is free, from Outlook free/busy. Paste recipients as "Last, First <email>; ..." (separate with ";"). Returns "suggestions": whole free blocks, numbered, with start/end (local time, ISO with offset), ranked so that times right before or after the calendar owner's meetings or at the start or end of the working day come first, then times next to tentative meetings, then the rest, each group in date order ("adjacent" says which), plus a ready-to-show "text". Also returns "offers": up to max_suggestions options of exactly duration_minutes, in the same ranking, spread over at least two days when a recipient is outside the organization, and "offer_text" with one option per line. Each offer also shows the time in the time zones of recipients outside the organization, which Clippy looks up itself (see recipient_zones); pass time_zones to add a zone the email mentions, and offer_cet=true for someone in Europe whose zone is unknown. When proposing times in an email, paste offer_text as is, without reordering or retyping the times. People whose free/busy can't be read (e.g. outside the organization) are listed in unknown_attendees and ignored. Nothing is booked. To book a suggestion or offer, pass its start and end to create_meeting_draft.`
+- Parameter descriptions (M21): `time_zones`:
+  `Extra time zones to show, up to 3, separated by ",": IANA names such as America/New_York, short names such as PT, ET, CET, UK, IST or JST, or offsets such as UTC+5:30.`;
+  `offer_cet` (replaces the earlier text):
+  `Set to true when the person you are writing to is in Europe and recipient_zones shows no European zone for them: each offer also shows the time in CET, and options between 08:00 and 18:00 in every shown zone come first, with the others in a second list.`
 
 1. Parse `recipients` with `Recipients.Parse`. It is the raw pasted list,
    for example:
@@ -1803,12 +1864,15 @@ Returns:
  "offers":[{"n":1,"label":"1. Tue 10/15  13:00–14:00 PT  (22:00–23:00 CET)","start":"2024-10-15T13:00:00-07:00","end":"2024-10-15T14:00:00-07:00","adjacent":"busy","list":"main"}],
  "offer_text":"1. Tue 10/15  13:00–14:00 PT  (22:00–23:00 CET)\n2. …",
  "unknown_attendees":["someone@external.org"],
- "attendees":[{"name":"Example, Bob","email":"bob@example.edu"}]}
+ "attendees":[{"name":"Example, Bob","email":"bob@example.edu"}],
+ "recipient_zones":[{"email":"someone@external.org","zone":"Europe/Berlin","label":"CET","source":"tld"}]}
 ```
+
+(`recipient_zones` since M21.)
 
 `suggestions` are whole free blocks, as before M13, now in ranked order
 (`n` and the label number follow that order). `adjacent` is `busy`,
-`tentative` or `none` (§21.2). `offers` are options of exactly
+`day_edge` (M21), `tentative` or `none` (§21.2). `offers` are options of exactly
 `duration_minutes` (§21.3), at most `max_suggestions` in total; `list` is
 `main` or `outside_hours` (§21.4). `offer_text` is the ready-to-paste
 text of §21.5 (`""` when there are no offers). The tool description says
@@ -2352,7 +2416,9 @@ examples:
   `UTC±hh:mm` using the offset at `at` (base offset when null).
   `TimeZoneLabels.Resolve(override, tz, at)`: the `TimeZoneLabel` setting,
   trimmed, wins when non-blank. All scheduling math uses the local Windows
-  time zone.
+  time zone. `TimeZoneLabels.OffsetLabel(TimeSpan)` (M21, §21.5): `UTC`,
+  `UTC+8`, `UTC+5:30`, `UTC-3`; used for other attendees' zones without a
+  table label (the owner's label is unchanged).
 - `ReplySubject.Normalize(string?)`:
   - Trim, then repeatedly strip a leading `re`, `fw`, `fwd`, `aw` or `wg`
     followed directly by one or more colons, in any case, and the
@@ -2634,7 +2700,8 @@ Decided (2026-11-12):
 - One auth token in v1. Named per-client tokens are deferred.
 - Time zones: local Windows time only. Other attendees' zones are out of
   scope. (M13 adds one exception: offered meeting times also show CET
-  for senders detected as European, §21.4.)
+  for senders detected as European, §21.4. M21 replaces this: external
+  attendees' zones are shown, §21.10–§21.11.)
 - External attendees: reported in `unknown_attendees` and ignored for
   availability.
 - New Outlook (`olk.exe`) has no COM API and is not supported.
@@ -3035,6 +3102,62 @@ Decided (2026-11-15, the coordinator, implemented in M18.3; §25.4,
   `<email_to_answer>` keep any `Clippy:` line. This replaces the M18.3
   brief's "not stripped elsewhere" choice. Reversible; no hard rule
   involved.
+
+Decided (2026-11-28, the user's request and the coordinator, M21;
+§21.2, §21.10–§21.13, §11.8, §9.1). The user asked: "if you are
+suggesting 5 meeting times to external people please make sure that
+these are spread across 2 better days", "lookup the timezone the
+recipients domain is located in and offer meeting times in all time
+zones the recipients are in", "domain timezones can be stored in the
+sqlite database", and "the biggest priority [is] to find meetings that
+are adjacent to my existing meeting times or at the beginning or at the
+end of the day to maximize meeting free time slots, but of course we
+need to respect the office hours of other people's time zones as well".
+This replaces the 2026-11-12 line "Other attendees' zones are out of
+scope".
+- **"2 better days" = at least two different local days** when any
+  attendee is external (§21.10 rule), with at most `ceil(N/2)` options
+  per day, as a cap inside the ranked order (§21.12). All-internal
+  meetings: unchanged.
+- **Day edge counts like "next to a meeting".** A time starting at the
+  start or ending at the end of the working day is in the same rank
+  group as one next to a busy meeting (the user said "or"); `adjacent`
+  says `busy` or `day_edge`. No free-block-edge tie-break: a block edge
+  set by someone else's meeting doesn't keep the owner's time in one
+  piece.
+- **Precedence**: other zones' office hours (main list first) > rank
+  group > day cap > start time.
+- **No online lookup** of domains (it would send the user's contact
+  domains to a third party). Zones come from the user, from `Date`
+  header offsets of mail in the own index, read on demand (never during
+  sync, bounded per domain and per call), and from a built-in
+  country-domain table. Only domain, offset, date and zone id are
+  stored; never header text.
+- **`+0000` is not evidence** (servers stamp UTC); UK/IE/PT/IS come from
+  the country table.
+- **Consumer domains** (§26.3 list) never get a learned zone and can't
+  be set by the user; the country table still applies (`web.de`).
+- **Internal attendees get no zone.** In AI drafts the pre-M21
+  `SenderRegion.IsEurope` CET rule stays as the sender's fallback, so
+  internal mail behaves as before.
+- **At most 3 extra zones**, forced (`time_zones`, `offer_cet`) first,
+  then by number of attendees; zones on the owner's offset or an already
+  shown offset are dropped; shown west to east.
+- **Labels** are season-independent (CET, EET, UK, ET, …, as CET already
+  was); zones without an unambiguous abbreviation show `UTC+8` style
+  labels. A zone on a different day shows its day name (`Wed 10:00–11:00 JST`);
+  this also changes a next-day CET part (reversible).
+- **Second-list heading**: `Outside European office hours:` when every
+  shown zone is European, else `Outside office hours in some time zones:`;
+  the model translates both (new optional `outside_hours_heading_other`).
+- **User override**: `find_free_times` `time_zones` for one call, and
+  the new tool `set_domain_time_zone` to remember a domain's zone
+  (`source = 'user'`, kept until cleared or the own index is rebuilt).
+  No Settings UI.
+- **Own index only** for the new tables; shared-mailbox lookups use it
+  too.
+- No hard rule changes: nothing is sent, deleted or launched, no network
+  call is added, the model still never sees or computes times.
 
 Open:
 
@@ -4031,8 +4154,14 @@ where `<detail>` is ` (<c> < <m>)` for one low-confidence skip,
     "duration_minutes":{"type":"integer","minimum":15,"maximum":480},
     "earliest_date":{"type":"string","maxLength":10},
     "latest_date":{"type":"string","maxLength":10},
-    "outside_hours_heading":{"type":"string","maxLength":80}}}}}
+    "outside_hours_heading":{"type":"string","maxLength":80},
+    "outside_hours_heading_other":{"type":"string","maxLength":80}}}}}
 ```
+
+(`outside_hours_heading_other` since M21, in `ReplySchema` and
+`RevisitSchema` alike, right after `outside_hours_heading`; parsed into
+`MeetingAsk.OutsideHoursHeadingOther` by the same rule as
+`outside_hours_heading`, §21.11.)
 
 `meeting` was added in M13 (§21.6). It is optional and never makes a
 reply invalid: a `meeting` that isn't an object, or whose `requested`
@@ -4088,7 +4217,9 @@ constant, exact text pinned in the M11.7 brief) says, at least:
   `duration_minutes` when the email states a length, and
   `earliest_date`/`latest_date` when it names a time frame (relative to
   `today` in `<context>`). Set `outside_hours_heading` to
-  "Outside European office hours:" in the reply's language. When the
+  "Outside European office hours:" in the reply's language (since M21
+  also `outside_hours_heading_other` to "Outside office hours in some
+  time zones:"; exact `MeetingNote` line in the M21.6 brief). When the
   sender proposes a specific time, don't accept or decline it: write a
   placeholder like `[[check whether Tue 3 pm works]]` and still offer
   times. The "never invent" rule stays; `[[meeting_times]]` is the one
@@ -4995,9 +5126,30 @@ Code the same format.
 - `OwnerCalendar.FromFreeBusy`: `null` → unknown; `""` → known with no
   runs (callers already treat strings shorter than the range as
   unknown before calling).
+- **Day edge (M21, user request 2026-11-28).** R is at the *day edge*
+  when the owner calendar is known, the work hours are set
+  (`OwnerCalendar.WithWorkHours(startHour, endHour)`), and either
+  `R.Start == R.Start.Date + startHour h` or
+  `R.End == (R.End − 1 tick).Date + endHour h` (so an `endHour` of 24
+  means midnight). The hours are the search's working hours:
+  `earliest_hour`/`latest_hour` or `WorkStartHour`/`WorkEndHour` in
+  `find_free_times`, the settings in AI drafts. With the owner calendar
+  unknown (or `include_me=false`) nothing is at the day edge, as nothing
+  is adjacent.
 - **Tier** of R: `busy` when it is adjacent to a busy run, else
-  `tentative` when adjacent to a tentative run, else `none`.
-- **Order**: tier (`busy`, `tentative`, `none`), then start time.
+  `day_edge` when it is at the day edge, else `tentative` when adjacent
+  to a tentative run, else `none`.
+- **Order**: rank group, then start time. `busy` and `day_edge` are the
+  same group (0): both keep the owner's free time in one piece, which is
+  the user's first priority ("adjacent to my existing meeting times or
+  at the beginning or at the end of the day"); `tentative` is group 1,
+  `none` group 2 (`MeetingRanking.Group`). Before M21 the order was
+  `busy`, `tentative`, `none`. No other tie-break inside a group (see
+  §18, M21: a "touches a free-block edge" tie-break was considered and
+  dropped, because a block edge set by another attendee's meeting
+  doesn't keep the owner's own time in one piece).
+- The JSON value of `adjacent` (§11.8) is `busy`, `day_edge`,
+  `tentative` or `none`.
 - Known limit: free/busy doesn't tell meetings from other busy time
   (focus blocks, appointments), so "next to a meeting" means "next to
   busy time".
@@ -5008,12 +5160,22 @@ Code the same format.
   `minMinutes = duration`), every range of exactly `duration` minutes
   that starts at the block start plus a multiple of 30 minutes, plus the
   one that ends exactly at the block end. Duplicates are removed.
-- **Selection** for a target count N: sort the candidates by tier, then
-  start; walk the list and take a candidate unless it overlaps one
-  already taken, until N are taken. Options are shown in that order and
-  numbered from 1.
+- **Selection** for a target count N: sort the candidates by rank group
+  (§21.2), then start; walk the list and take a candidate unless it
+  overlaps one already taken, until N are taken. Options are shown in
+  that order and numbered from 1. Since M21 this is the selection
+  *without* a day cap; with external attendees the day cap of §21.12
+  applies, and with other time zones shown the office-hours lists of
+  §21.4/§21.11 apply.
 
 ### 21.4 Senders in Europe (`SenderRegion`, CET)
+
+Since M21 this section is the **fallback** for the sender of an AI-drafted
+email (§21.10 "Sources"): `IsEurope` adds CET for the sender only when
+§21.10 found no zone for the sender (always the case for an internal
+sender). The office-hours split below is generalised to every shown
+zone in §21.11; with CET as the only shown zone it is exactly the rule
+below.
 
 **Detection** (`SenderRegion.IsEurope(senderSmtp, transportHeaders)`, pure):
 - *Offset*: the `Date` header (`MailText.Headers`, first value). The
@@ -5099,6 +5261,26 @@ One option per line, plain text, invariant culture:
   a blank label leaves out the space too).
 - European senders: two spaces and `(HH:mm–HH:mm CET)` in CET. An end at
   midnight is `00:00` (local or CET).
+- **Since M21** the parenthesis holds every shown zone (§21.11), in the
+  order of their UTC offsets (west to east), joined with `, `:
+
+  ```
+  1. Tue 12/2  10:00–11:00 PT  (13:00–14:00 ET, 19:00–20:00 CET)
+  2. Tue 12/2  17:00–18:00 PT  (Wed 10:00–11:00 JST)
+  ```
+
+  Each part is `HH:mm–HH:mm <label>`, prefixed with `<ddd> ` (the
+  zone's own day name, e.g. `Wed `) when the zone's start date differs
+  from the owner's start date. The label is the zone's table label
+  (§21.10, e.g. `ET`, `CET`, `JST`; season-independent, so CET stays
+  `CET` in summer) or, for a zone without one, the offset label
+  `TimeZoneLabels.OffsetLabel` at the option's start: `UTC` for zero,
+  else `UTC`, the sign (`+` or ASCII `-`), the hours without a leading
+  zero and `:mm` only when the minutes aren't zero (`UTC+8`,
+  `UTC+5:30`, `UTC-3`). With CET as the only zone and the same day the
+  line is byte-identical to the pre-M21 format; a CET start on the next
+  day now shows `(Wed 00:00–01:00 CET)` instead of `(00:00–01:00 CET)`.
+  No shown zone: no parenthesis.
 - Lists as text (`offer_text`, §11.8): the main lines joined with `\n`;
   then, when there is a second list, a blank line, the heading line and
   its lines.
@@ -5150,6 +5332,17 @@ alone applies (Debug `AI drafts: reading the email's headers for meeting times f
 `I couldn't draft that reply: Outlook isn't running` (the call counts),
 like the free/busy read (M13.4).
 
+**Time zones and spread (M21).** After the free blocks are known (and
+only when there is at least one), `DraftMeetingTimes` resolves the zones
+of the external others (§21.10) at the pass's priority, adds CET for the
+sender when `Europe` is true and §21.10 gave the sender no zone, builds
+the offers with the shown zones (§21.11) and, when any other is
+external, the day cap (§21.12). The heading is the model's
+`outside_hours_heading` for an all-European second list and its
+`outside_hours_heading_other` otherwise, each cleaned by the §21.4 rule
+with its own default. Zones are never resolved for the "nothing to
+offer" placeholders.
+
 **Insertion** (`MeetingTimesHtml.Insert`, pure, on the sanitized HTML):
 - Lines are HTML-escaped (`&`, `<`, `>` only, as `DraftHtml.Sanitize`
   does, so `couldn't` keeps its apostrophe; M13.1); each double space becomes `&nbsp; ` so the
@@ -5196,25 +5389,27 @@ returns this text (`<name>` is the cleaned display name of §19.6,
 app copy by `Render`:
 
 ~~~~
-<!-- clippy:meeting-times v2 -->
+<!-- clippy:meeting-times v3 -->
 ## Offering meeting times
 
 This section is written by Clippy's Revenge and replaced when the skill is regenerated.
 
 When an email asks for or suggests a meeting or a call and <name> wants to meet, offer concrete times in the reply:
 
-- Never make up times or guess <name>'s availability. Get them from the Clippy's Revenge MCP server: call `find_free_times` with the people who should attend (the sender, plus the others on the email when they are invited too), `duration_minutes` from the email (60 when it doesn't say), and `offer_cet: true` when the person you are writing to is in Europe.
+- Never make up times or guess <name>'s availability. Get them from the Clippy's Revenge MCP server: call `find_free_times` with the people who should attend (the sender, plus the others on the email when they are invited too) and `duration_minutes` from the email (60 when it doesn't say). Clippy looks up the time zones of attendees outside <name>'s organization itself and lists them in `recipient_zones`. If the email says where someone is and `recipient_zones` shows no zone or a different one, call it again with `time_zones` (for example `"ET"` or `"Asia/Tokyo"`); set `offer_cet: true` for someone in Europe whose zone Clippy doesn't know.
 - Paste the tool's `offer_text` unchanged, one option per line, so <name> can delete the lines that don't suit:
 
   ```
-  1. Tue 11/18  10:00–11:00 PT  (19:00–20:00 CET)
-  2. Wed 11/19  14:00–15:00 PT  (23:00–00:00 CET)
+  1. Tue 12/2  10:00–11:00 PT  (13:00–14:00 ET, 19:00–20:00 CET)
+  2. Wed 12/3  08:00–09:00 PT  (11:00–12:00 ET, 17:00–18:00 CET)
   ```
 
-- The options are already ranked: times right before or after <name>'s meetings come first, then times next to tentative meetings, then the rest, each group in date order. Don't reorder them.
-- For someone in Europe, each option also shows the time in CET (always labelled CET, also in summer). Options between 08:00 and 18:00 CET come first. If there aren't enough, the others follow in a second list headed "Outside European office hours:"; translate that heading into the language of the reply.
+- The options are already ranked: times right before or after <name>'s meetings or at the start or end of <name>'s working day come first, then times next to tentative meetings, then the rest, each group in date order. Don't reorder them.
+- With people outside <name>'s organization, the options are spread over at least two days when the calendar allows, with at most half of them (rounded up) on any one day.
+- Each option also shows the time in the other attendees' time zones (at most three; CET is always labelled CET, also in summer). Options between 08:00 and 18:00 in all of those zones come first. If there aren't enough, the others follow in a second list headed "Outside European office hours:" (when all of those zones are in Europe) or "Outside office hours in some time zones:"; translate that heading into the language of the reply.
 - If `find_free_times` finds no time or isn't available, write that <name> will suggest times, and list none.
 - When <name> picks one of the offered times (for example "make the invite for option 2"), call `create_meeting_draft` with that option's start and end, the attendees, a subject, and `reply_to_id` set to the `id` of the email that asked for the meeting. Clippy saves the invite unsent in the calendar, marks it "Clippy draft invite" and leaves a note in Drafts; <name> adds the Teams or Zoom link in Outlook and sends it. Never create an invite unless <name> asks.
+- When <name> says Clippy has someone's time zone wrong, call `set_domain_time_zone` with that person's email domain and the right zone; Clippy then uses it for everyone at that domain.
 
 ### How <name> offers times
 
@@ -5244,8 +5439,9 @@ When an email asks for or suggests a meeting or a call and <name> wants to meet,
   (`StyleSkillFiles.RefreshMeetingSection(zone)`): when the user file,
   the app copy and `state.json` exist and are readable, the user file is
   not edited, and the user file doesn't contain the full current start
-  marker line `<!-- clippy:meeting-times v2 -->` (the whole line, so a
-  future `v10` can't match; M13.5; `v1` until M15, §22.5), Clippy re-renders it from the app
+  marker line `<!-- clippy:meeting-times v3 -->` (the whole line, so a
+  future `v10` can't match; M13.5; `v1` until M15, §22.5; `v2` until
+  M21), Clippy re-renders it from the app
   copy's body (minus any old marker block), the display name from the
   app copy's `description:` line (else `the user`), the phrasing from
   the app copy's old section (else the default), and
@@ -5277,6 +5473,14 @@ When an email asks for or suggests a meeting or a call and <name> wants to meet,
 `max_suggestions` options in total, and the default English heading.
 The tool doesn't detect the region itself; the skill (§21.7) tells
 Claude Code when to set `offer_cet`.
+
+**Since M21** the tool does look up zones itself: the external
+recipients' zones (§21.10) are shown automatically, `time_zones` adds
+zones, `offer_cet=true` still adds CET (now as one of up to three shown
+zones, §21.11), the day cap applies when any recipient is external
+(§21.12), `recipient_zones` reports what Clippy found, and the heading
+is `Outside European office hours:` or
+`Outside office hours in some time zones:` (§21.11). Details in §11.8.
 
 ### 21.9 Tests
 
@@ -5354,6 +5558,430 @@ Live skip rules (M13.7; test-only):
   the duration), and all with or all without the CET part.
 - The M11.10 AI round trip now runs with `MeetingTimes = false`, so it
   keeps testing the plain reply path.
+
+### 21.10 Recipient time zones (M21; `OrgDomains`, `ZoneTable`, `ZoneInference`, `ZoneDirectory`)
+
+Added in M21 (user request 2026-11-28: "lookup the timezone the
+recipients domain is located in and offer meeting times in all time
+zones the recipients are in ... domain timezones can be stored in the
+sqlite database"). Decisions in §18 (2026-11-28).
+
+**No network lookup.** Clippy never asks an online service where a
+domain is (that would send the user's contact domains out). Zones come
+only from the user, from the `Date` headers of mail already in the own
+index, and from a fixed country-domain table built into the app.
+
+**Who gets a zone.** Only *external* attendees. `OrgDomains.IsInternal(address, ownSmtp, mailboxSmtp)`
+(Core, pure) is the §19.6/§26.3 "internal" rule in one place: true when
+the address equals the own SMTP or the shared mailbox's address
+(case-insensitive), or when the own SMTP's domain is not a consumer
+domain (§26.3 `IsConsumerDomain`, moved to `OrgDomains`) and the
+address's domain equals it or is a subdomain of it. An address that
+isn't an SMTP address (`MailAddresses.LooksLikeSmtp`) counts as
+internal (it never gets a zone and never triggers the day cap).
+External = valid SMTP and not internal. `DraftAttachmentPlan.MayOpenShared`
+and `ConsumerMailDomains` keep their behaviour and delegate to
+`OrgDomains`.
+
+**Sources, in order** (`ZoneDirectory.ResolveAsync`, per distinct
+domain of the external attendees, in attendee order):
+
+1. `user`: a `domain_zones` row with `source = 'user'` (§21.13).
+2. `headers`: the zone inferred from the domain's `Date` header
+   observations (below). Not for consumer domains (a `gmail.com`
+   domain has no single zone).
+3. `tld`: the country-domain table (below), by the last label of the
+   domain. Applies to consumer domains too (`web.de`, `yahoo.co.uk`).
+4. `none`: no zone.
+
+A zone that doesn't resolve on this PC (`ZoneTable.Resolve` null) counts
+as no zone from that source and the next source is tried.
+
+**Sender fallback (AI drafts only).** When the sender of the drafted
+email got no zone (`none`, or internal), `SenderRegion.IsEurope(sender, headers)`
+(§21.4) still adds CET for the sender. This keeps the pre-M21 behaviour
+for internal mail and for generic-domain senders whose current email
+says `+0100`/`+0200`.
+
+**Learning from `Date` headers** (`ZoneDirectory`, `IDateOffsetSource`):
+- What is read: only the trailing zone offset of the `Date` header in
+  `PR_TRANSPORT_MESSAGE_HEADERS` of an email already in the **own**
+  index whose sender is at the domain (`SenderRegion.DateOffset`, §21.4,
+  in minutes; `ZoneInference.DateOffsetMinutes(headers)`). The headers
+  are parsed in memory on the Outlook worker and dropped; they are never
+  stored, logged or passed on. Mail without transport headers (internal
+  Exchange mail) gives no offset.
+- When: on demand, never during sync. `ResolveAsync` samples a domain
+  when it has fewer than `TargetUsable = 8` usable observations and
+  fewer than `MaxChecked = 24` observation rows (usable or not), and
+  unobserved emails from it exist. One call reads at most
+  `SampleBatch = 6` emails per domain and `MaxReadsPerCall = 12` in
+  total (domains in attendee order). So a domain costs at most 24 item
+  opens over its lifetime in the index, and a mailbox whose mail from
+  that domain is stamped `+0000` (Microsoft 365 often does) stops being
+  sampled after 24.
+- Which emails (`ZoneSampling.Pick`, pure): from the own index's rows
+  whose `sender_email` ends with `@<domain>` (ASCII case-insensitive)
+  and that have no observation yet, newest first, at most 500 rows
+  looked at (`EmailIndex.ZoneSampleCandidates`): group them by UTC
+  calendar month of `event_time`; take the newest row of each month,
+  months newest first; then the second-newest of each month, and so on,
+  until k are taken. Spreading over months catches both DST seasons.
+- Reading (`IDateOffsetSource.ReadDateOffsetsAsync(items, priority, ct)`,
+  App `OutlookDateOffsetSource`): one Outlook work item per call at the
+  caller's priority (`Interactive` for `find_free_times`, the pass's
+  priority in drafts), each item opened through `OutlookMail.Resolve`,
+  headers read with one `PropertyAccessor.GetProperty` (cut to 65,536
+  characters), every COM object released. An item that is gone, isn't a
+  mail item or fails gives `null` for that item. `OutlookUnavailableException`
+  propagates.
+- Every item read is recorded, also when it gave no offset
+  (`EmailIndex.RecordZoneObservations`), so it is never read again.
+- Failures: `OutlookUnavailableException` and cancellation propagate
+  (the callers already handle them, §11.8, §21.6). Any other exception
+  while sampling is caught: Debug
+  `Meeting times: reading Date headers for time zones failed (<type>).`,
+  and resolution continues with what is stored.
+- Debug after sampling, counts only:
+  `Meeting times: read <n> Date headers for time zones (<k> usable).`
+  No domains, addresses, offsets or zones in any log line or event.
+
+**Inference** (`ZoneInference.Infer(observations, tldZoneId)`, pure):
+- *Usable* observations: offset not null and not 0. `+0000` is
+  ignored because servers (Microsoft 365 among them) stamp UTC whatever
+  the sender's zone; UK, Irish, Portuguese and Icelandic domains get
+  their zone from the country table instead.
+- Fewer than `MinUsable = 3` usable observations → no zone.
+- *Candidate zones*, in this order: the DST zones of the zone table in
+  table order (`America/Los_Angeles`, `America/Denver`,
+  `America/Chicago`, `America/New_York`, `America/Halifax`,
+  `America/St_Johns`, `America/Anchorage`, `Europe/London`,
+  `Europe/Berlin`, `Europe/Helsinki`, `Australia/Sydney`,
+  `Australia/Adelaide`, `Pacific/Auckland`, `America/Santiago`,
+  `Asia/Jerusalem`), then the named fixed zones `Pacific/Honolulu`,
+  `America/Phoenix`, `Asia/Kolkata`; then `tldZoneId` when given and not
+  already listed; then one fixed-offset zone (`UTC±hh:mm`) for each
+  distinct usable offset, ascending. Zones that don't resolve on this
+  PC are left out.
+- A zone is *consistent* with an observation when its UTC offset at
+  the observation's instant (`observed`) equals the observed offset.
+  Score = number of usable observations it is consistent with.
+- Winner: the highest score, which must be at least `MinUsable` and at
+  least 80 % of the usable observations (`score * 5 >= usable * 4`);
+  otherwise no zone. Ties: `tldZoneId` when it is among the tied, else
+  the first in candidate order. Example: `-0800` in January and `-0700`
+  in July give `America/Los_Angeles`; `-0700` in both give
+  `America/Phoenix`; `-0700` only in July gives `America/Los_Angeles`
+  (listed first); `+0900` from a `.com` domain gives `UTC+09:00`, from a
+  `.jp` domain `Asia/Tokyo`.
+- After sampling, and on every resolve, the domain's `headers` row is
+  rewritten from the current observations (`zone_id`, `samples` =
+  usable count, `updated`), or deleted when there is no winner. A
+  `user` row is never touched by inference.
+
+**Zone table** (`ZoneTable.Known`, Core; each entry: IANA id, Windows
+id, label or none, European flag). Resolution (`ZoneTable.Resolve(zoneId)`,
+cached): `TimeZoneInfo.FindSystemTimeZoneById(zoneId)`, then the
+entry's Windows id, then, for `UTC±hh:mm`, a custom fixed zone; else
+null. European = IANA id starting `Europe/`, or `Atlantic/Faroe`,
+`Atlantic/Reykjavik`.
+
+| IANA id | Windows id | Label |
+|---|---|---|
+| America/Los_Angeles | Pacific Standard Time | PT |
+| America/Denver | Mountain Standard Time | MT |
+| America/Phoenix | US Mountain Standard Time | MT |
+| America/Chicago | Central Standard Time | CT |
+| America/New_York | Eastern Standard Time | ET |
+| America/Halifax | Atlantic Standard Time | AT |
+| America/St_Johns | Newfoundland Standard Time | NT |
+| America/Anchorage | Alaskan Standard Time | AKT |
+| Pacific/Honolulu | Hawaiian Standard Time | HT |
+| America/Mexico_City | Central Standard Time (Mexico) | – |
+| America/Bogota | SA Pacific Standard Time | – |
+| America/Lima | SA Pacific Standard Time | – |
+| America/Caracas | Venezuela Standard Time | – |
+| America/Santiago | Pacific SA Standard Time | – |
+| America/Sao_Paulo | E. South America Standard Time | BRT |
+| America/Argentina/Buenos_Aires | Argentina Standard Time | ART |
+| America/Montevideo | Montevideo Standard Time | – |
+| Europe/London | GMT Standard Time | UK |
+| Europe/Lisbon | GMT Standard Time | WET |
+| Europe/Dublin | GMT Standard Time | WET |
+| Atlantic/Faroe | GMT Standard Time | WET |
+| Atlantic/Reykjavik | Greenwich Standard Time | – |
+| Europe/Berlin | W. Europe Standard Time | CET |
+| Europe/Helsinki | FLE Standard Time | EET |
+| Europe/Minsk | Belarus Standard Time | – |
+| Europe/Istanbul | Turkey Standard Time | TRT |
+| Europe/Moscow | Russian Standard Time | MSK |
+| Africa/Casablanca | Morocco Standard Time | – |
+| Africa/Accra | Greenwich Standard Time | – |
+| Africa/Lagos | W. Central Africa Standard Time | WAT |
+| Africa/Cairo | Egypt Standard Time | – |
+| Africa/Johannesburg | South Africa Standard Time | SAST |
+| Africa/Nairobi | E. Africa Standard Time | EAT |
+| Asia/Jerusalem | Israel Standard Time | – |
+| Asia/Riyadh | Arab Standard Time | – |
+| Asia/Qatar | Arab Standard Time | – |
+| Asia/Dubai | Arabian Standard Time | GST |
+| Asia/Karachi | Pakistan Standard Time | PKT |
+| Asia/Kolkata | India Standard Time | IST |
+| Asia/Colombo | Sri Lanka Standard Time | – |
+| Asia/Kathmandu | Nepal Standard Time | – |
+| Asia/Dhaka | Bangladesh Standard Time | – |
+| Asia/Bangkok | SE Asia Standard Time | – |
+| Asia/Ho_Chi_Minh | SE Asia Standard Time | – |
+| Asia/Kuala_Lumpur | Singapore Standard Time | – |
+| Asia/Singapore | Singapore Standard Time | SGT |
+| Asia/Manila | Singapore Standard Time | – |
+| Asia/Shanghai | China Standard Time | – |
+| Asia/Hong_Kong | China Standard Time | HKT |
+| Asia/Taipei | Taipei Standard Time | – |
+| Asia/Seoul | Korea Standard Time | KST |
+| Asia/Tokyo | Tokyo Standard Time | JST |
+| Australia/Perth | W. Australia Standard Time | AWST |
+| Australia/Adelaide | Cen. Australia Standard Time | – |
+| Australia/Sydney | AUS Eastern Standard Time | AET |
+| Pacific/Auckland | New Zealand Standard Time | NZT |
+
+A zone without a label (`–`), a fixed `UTC±hh:mm` zone and any other
+IANA or Windows zone the user names are shown with the offset label
+(§21.5). Labels are chosen to be unambiguous: China is `UTC+8`, not
+`CST`, and Israel isn't `IST`.
+
+**Country domains** (`ZoneTable.TldZone(domain)`; last label of the
+domain, lower-case). Only countries where nearly everyone lives in one
+zone; vanity ccTLDs (`co`, `me`, `io`, `ai`, `tv`, `fm`, `ly`, `to`,
+`cc`, `ws`, `gg`, `im`, …) and multi-zone countries (`us`, `ca`, `mx`,
+`br`, `ru`, `au`, `id`, `kz`) are not listed and give no zone:
+- `Europe/London`: `uk`, `gb`, `je`; `Europe/Dublin`: `ie`;
+  `Europe/Lisbon`: `pt`; `Atlantic/Faroe`: `fo`; `Atlantic/Reykjavik`: `is`.
+- `Europe/Berlin`: `ad al at ba be ch cz de dk es eu fr gi hr hu it li
+  lu mc mk mt nl no pl rs se si sk sm va`.
+- `Europe/Helsinki`: `ax bg cy ee fi gr lt lv md ro ua`.
+- `Europe/Minsk`: `by`; `Europe/Istanbul`: `tr`.
+- `Asia/Jerusalem`: `il`; `Asia/Dubai`: `ae`; `Asia/Riyadh`: `sa`;
+  `Asia/Qatar`: `qa`; `Asia/Karachi`: `pk`; `Asia/Kolkata`: `in`;
+  `Asia/Colombo`: `lk`; `Asia/Kathmandu`: `np`; `Asia/Dhaka`: `bd`;
+  `Asia/Bangkok`: `th`; `Asia/Ho_Chi_Minh`: `vn`;
+  `Asia/Kuala_Lumpur`: `my`; `Asia/Singapore`: `sg`; `Asia/Manila`:
+  `ph`; `Asia/Shanghai`: `cn`; `Asia/Hong_Kong`: `hk`; `Asia/Taipei`:
+  `tw`; `Asia/Tokyo`: `jp`; `Asia/Seoul`: `kr`.
+- `Pacific/Auckland`: `nz`.
+- `Africa/Johannesburg`: `za`; `Africa/Lagos`: `ng`; `Africa/Nairobi`:
+  `ke`; `Africa/Cairo`: `eg`; `Africa/Casablanca`: `ma`;
+  `Africa/Accra`: `gh`.
+- `America/Argentina/Buenos_Aires`: `ar`; `America/Santiago`: `cl`;
+  `America/Lima`: `pe`; `America/Caracas`: `ve`;
+  `America/Montevideo`: `uy`.
+
+**Zone names from the user** (`ZoneTable.TryParseUserZone(text, out zoneId)`;
+used by `time_zones` and `set_domain_time_zone`), trimmed,
+case-insensitive:
+- a label of the table: `PT`, `MT` (→ `America/Denver`), `CT`, `ET`,
+  `AT`, `NT`, `AKT`, `HT`, `UK`, `WET` (→ `Europe/Lisbon`), `CET`,
+  `EET`, `MSK`, `TRT`, `GST`, `IST`, `PKT`, `SGT`, `HKT`, `JST`, `KST`,
+  `AET`, `AWST`, `NZT`, `BRT`, `ART`, `SAST`, `WAT`, `EAT`; `UTC` and
+  `GMT` mean `UTC+00:00`;
+- an offset: `UTC` or `GMT`, then `+` or `-`, then 1–2 hour digits
+  (0–14), optionally `:` and two minute digits (00–59), e.g. `UTC+5:30`,
+  `GMT-3`, `UTC+08:00` → `UTC±hh:mm`;
+- an IANA or Windows id that `TimeZoneInfo.FindSystemTimeZoneById`
+  knows: stored as given (a Windows id is converted to IANA with
+  `TimeZoneInfo.TryConvertWindowsIdToIanaId` when possible).
+Anything else is unknown.
+
+**Storage** (schema 6, §9.1; own index only). Shared indexes get the
+tables by migration but never a row; lookups for shared-mailbox drafts
+and `find_free_times` with `mailbox` use the own index too (a domain's
+zone doesn't depend on the mailbox). The rows hold a domain, an offset
+in minutes, dates and a zone id: no header text, no address, no subject.
+- `domain_zone_obs` rows go with their email (`ON DELETE CASCADE` on
+  `emails.id`): purge, reconcile deletes and Rebuild remove them.
+- `PurgeOlderThan` also deletes `headers` rows of `domain_zones` whose
+  domain has no usable observation left.
+- `user` rows stay until cleared with `set_domain_time_zone` or until
+  the own index is rebuilt (Rebuild deletes the file; documented in the
+  manual).
+- `query_index` can't read either table (the §9.1 rule: real tables
+  are denied automatically).
+
+**Known limits** (documented in the manual): domains whose mail is
+stamped `+0000` (often Microsoft 365) and internal Exchange mail teach
+nothing; a sender's mail client can write any offset; a company with
+offices in several zones gets the majority zone or none; summer-only
+observations can't tell `America/Los_Angeles` from `America/Phoenix`
+(the first is chosen); a domain Clippy has no mail from gets only the
+country table.
+
+### 21.11 Shown zones and office hours (`OfferZones.Choose`, `MeetingOffers.Build`)
+
+**Input.** The callers pass resolved zones (`OfferZone(ZoneId, Zone, Label, European)`):
+- *forced* zones, in order: `find_free_times`' `time_zones` (in the
+  given order), then CET for `offer_cet=true`;
+- *attendee* zones, one entry per attendee with a zone, in attendee
+  order (sender first in drafts; recipient order in `find_free_times`):
+  §21.10's zones and, in drafts, the sender's CET fallback.
+
+**Choice** (`OfferZones.Choose(forced, attendee, ownerZone, t0)`, pure;
+`t0` = the earliest candidate's start, before selection, as in §21.4):
+1. Order: the forced zones (duplicates by `ZoneId` removed, first kept),
+   then the attendee zones not already forced, grouped by `ZoneId`,
+   more attendees first, ties by first appearance.
+2. Walk that order; drop a zone whose UTC offset at `t0` equals the
+   owner zone's offset at `t0` or the offset at `t0` of a zone already
+   kept; keep at most `MaxExtraZones = 3`.
+3. The shown zones are the kept ones, sorted by their offset at `t0`
+   (west to east). This order is used in every line.
+So with CET as the only zone the result is the pre-M21 rule (CET left out
+when the owner is already on CET's offset).
+
+**Office hours.** With at least one shown zone, an option is *in
+office hours* when, in **every** shown zone, it starts at or after
+08:00 and ends at or before 18:00 on the same day of that zone
+(`MeetingOffers.EuropeStartHour = 8`, `EuropeEndHour = 18`, now used
+for every zone). The owner's own hours are already enforced by
+`FreeSlots`. The main list takes in-hours candidates, the second list
+the others (§21.4 rules, with the day cap of §21.12). With no shown
+zone there is one list.
+
+**Heading** of the second list: when every shown zone is European
+(`OfferZone.European`), `Outside European office hours:`
+(`MeetingOffers.OutsideHoursHeading`, unchanged); otherwise
+`Outside office hours in some time zones:`
+(`MeetingOffers.OtherZonesHeading`). In AI drafts the model's
+`meeting.outside_hours_heading` replaces the first and its new
+`meeting.outside_hours_heading_other` (§19.7, maxLength 80) the second,
+each cleaned by the §21.4 rule with its own default
+(`MeetingOffers.Heading(model, fallback)`). `MeetingOfferSet.OutsideHoursIsEuropean`
+tells which applies. `find_free_times` always uses the English
+defaults.
+
+**Precedence** (user, 2026-11-28): office hours of the shown zones
+(main list before second list) > rank group (§21.2) > day cap (§21.12)
+> start time.
+
+### 21.12 Spreading options over days (`MeetingOffers.SelectLists`)
+
+Applies when any attendee other than the owner is external (§21.10):
+in `find_free_times` any parsed recipient; in AI drafts any of the
+others of §21.6 (sender, plus To/CC for reply-all). Without external
+attendees the selection is exactly §21.3/§21.4 (no cap).
+
+- **Day** = the owner's local date of the option's start.
+- **Cap** = `ceil(N / 2)` options per day (`(N + 1) / 2`: 3 of 5, 2 of
+  3 or 4, 1 of 1 or 2), counted over both lists together.
+- **Algorithm** (greedy, inside the ranked order; `R_in` and `R_out`
+  are the in-hours and out-of-hours candidates in rank order, §21.2;
+  with no shown zone all candidates are in `R_in`):
+  1. Capped pass over `R_in`: take a candidate unless it overlaps one
+     already taken or its day already has *cap* options, until N are
+     taken.
+  2. Uncapped pass over `R_in`: take a candidate unless it overlaps one
+     already taken, until N are taken.
+  3. Capped pass over `R_out`, until N in total (day counts include the
+     main list's options).
+  4. Uncapped pass over `R_out`, until N in total.
+  The main list is the options from `R_in`, the second list those from
+  `R_out`, each shown in rank order (group, then start) and numbered
+  across both lists from 1.
+- **What it guarantees.** A candidate is skipped only because its day is
+  full, so the cap never reorders the ranking beyond what it forces:
+  with five options at most two top-group candidates give way. When the
+  list's candidates fall on two or more days and N ≥ 2, the options
+  fall on at least two days (the first candidate of each day is always
+  taken in the capped pass) and, if the capped passes fill N, no day
+  has more than *cap*. When candidates exist on only one day, the
+  uncapped passes fill the rest from that day (no spread is possible).
+- Office hours come first: step 2 fills in-hours options on a full day
+  before any out-of-hours option is used, so a recipient is never
+  offered an out-of-hours time just to reach a second day.
+- Steps 2 and 4 with no cap give exactly the pre-M21 selection, so
+  without external attendees (no cap, steps 1 and 3 skipped) nothing
+  changes.
+
+### 21.13 `set_domain_time_zone(domain, time_zone)` → `{domain, time_zone, label, source}` (M21)
+
+`ReadOnly = false`, `Destructive = false`, `Idempotent = true`. Core
+`DomainZoneTool.SetAsync`; the App only registers it. Description:
+`Remembers the time zone of everyone at an email domain outside your organization, so find_free_times and AI drafts show meeting times in it. Use it only when the user says Clippy has someone's time zone wrong or missing. time_zone is an IANA name such as America/New_York, a short name such as PT, ET, CET, UK, IST or JST, or an offset such as UTC+5:30; an empty time_zone forgets the remembered zone.`
+- `domain`: a domain (`contoso.com`), `@contoso.com` or an address
+  (`bob@contoso.com`, the part after the last `@`); trimmed,
+  lower-case, trailing `.` removed (`OrgDomains.NormalizeDomain`).
+  Must be at most 253 characters of labels `[a-z0-9]` with inner `-`,
+  at least two labels. Else
+  `"<input>" isn't a domain. Pass a domain such as contoso.com or an address such as bob@contoso.com.`
+  (`<input>` cut to 100 characters).
+- The own organization (`OrgDomains.IsInternal("x@" + domain, ownSmtp, null)`,
+  own SMTP from `IFreeBusySource.GetCurrentUserAsync(Interactive)`):
+  `That's your own organization's domain. Clippy adds time zones only for people outside your organization.`
+- A consumer domain:
+  `<domain> is a mail provider used all over the world, so Clippy can't give it one time zone. Pass time_zones to find_free_times for this meeting instead.`
+- `time_zone` blank → the `user` row is deleted; otherwise it must parse
+  (§21.10) and resolve on this PC, else
+  `Unknown time zone "<input>". Use an IANA name such as America/New_York or Asia/Tokyo, a short name such as PT, ET, CET, UK, IST or JST, or an offset such as UTC+5:30.`
+  (also used by `find_free_times`' `time_zones`; `<input>` cut to 100
+  characters). The row is `source = 'user'`, `samples = 0`.
+- The own index must be open, else
+  `Clippy's index isn't open, so it can't remember time zones right now. Try again in a minute.`
+- Result: the zone now in effect for the domain without sampling
+  (`ZoneDirectory.Lookup`): `time_zone` the zone id or null, `label`
+  the table label or the offset label now or null, `source` `user`,
+  `headers`, `tld` or `none`.
+- `Tool` event `set_domain_time_zone` as for every tool (§18); no log
+  line names the domain.
+
+### 21.14 Tests (M21)
+
+Core (Linux and Windows; real zones through `ZoneTable.Resolve`, so
+they run with ICU/tzdata on Linux and Windows ids on Windows):
+- `OrgDomains`: own address, shared address, same domain, subdomain,
+  parent domain (external), consumer own domain (everyone but the own
+  addresses external), invalid address (internal); `MayOpenShared`
+  unchanged.
+- `ZoneTable`: every table entry resolves; labels; `TldZone` for
+  `co.uk`, `de`, `jp`, `com` (null), `co` (null), `us` (null);
+  `TryParseUserZone` for labels, `MT`, offsets (`UTC+5:30`, `GMT-3`,
+  `UTC+15` rejected, `UTC+5:60` rejected), IANA, Windows id, junk.
+- `TimeZoneLabels.OffsetLabel`: 0, +8, +5:30, −3, −9:30.
+- `ZoneInference`: LA (winter −8 + summer −7), Phoenix (−7 both),
+  summer-only −7 → LA, +0000 ignored, two usable → none, 4 of 5
+  agreeing → winner, 3 of 5 → none, `.jp` tie-break, `.za` with winter
+  +2 → Johannesburg, Sydney (southern DST), +9 `.com` → `UTC+09:00`.
+- `ZoneSampling.Pick`: months newest first, round-robin, k cap.
+- `EmailIndex` schema 6: migration from a frozen schema-5 file, cascade
+  on email delete, `RecordZoneObservations` upsert, candidates exclude
+  observed rows and other domains, purge removes orphaned `headers`
+  rows and keeps `user` rows, `query_index` denies both tables.
+- `ZoneDirectory` with a fake `IDateOffsetSource`: source order, user
+  beats headers beats tld, consumer domains skip sampling, budgets (6
+  per domain, 12 per call, stop at 8 usable / 24 checked), nulls
+  recorded, Outlook-gone propagates, other errors logged and ignored,
+  no domain in captured logs.
+- Ranking: day-edge start and end (incl. `endHour = 24`), busy beats
+  day edge in the label but not in the order, unknown owner → none.
+- `OfferZones.Choose`: owner offset dropped, duplicates by offset,
+  forced first, attendee counts, cap 3, west-to-east order.
+- `SelectLists`: the cap (5 → 3 per day), one-day fallback, cap across
+  both lists, in-hours before out-of-hours on another day, no cap =
+  pre-M21 output for a fixed fixture.
+- `FormatLine`: the two §21.5 example lines exactly; the `Wed` prefix;
+  offset labels.
+- Headings: European-only, mixed, model headings for both.
+- `FreeTimeFinder`: `recipient_zones`, `time_zones` (valid, unknown,
+  four), auto zones, cap with an external recipient, none with internal
+  ones, `adjacent: "day_edge"`.
+- `DraftMeetingTimes`: external sender's zone shown, sender fallback CET,
+  internal reply-all unchanged, `outside_hours_heading_other` used.
+- `DomainZoneTool`: each refusal text, set, clear, result fields.
+- Style skill v3: the exact section; refresh from v2.
+
+Live (opt-in, `[Trait("live","outlook")]`): `ReadDateOffsetsAsync` on up
+to three own Inbox items returns an offset or null for each and nothing
+else; `find_free_times` with one external recipient from an indexed
+domain returns `recipient_zones` and `offer_text` lines matching §21.5.
+Nothing is sent or deleted.
 
 ## 22. Draft-only meeting invites (M15)
 
