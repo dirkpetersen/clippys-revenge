@@ -686,6 +686,7 @@ null), `label` (for example `JST`, or an offset such as `UTC+8`, or null) and `s
 | Situation | What the message says |
 |---|---|
 | Not a domain | `"<input>" isn't a domain. Pass a domain such as contoso.com or an address such as bob@contoso.com.` |
+| Your own address isn't known yet | `Clippy doesn't know your own email address yet, so it can't tell whether that domain is outside your organization. Try again once Outlook is ready.` |
 | Your own organization | `That's your own organization's domain. Clippy adds time zones only for people outside your organization.` |
 | A mail provider such as `gmail.com` | `<domain> is a mail provider used all over the world, so Clippy can't give it one time zone. Pass time_zones to find_free_times for this meeting instead.` |
 | Unknown zone | `Unknown time zone "<input>". Use an IANA name such as America/New_York or Asia/Tokyo, a short name such as PT, ET, CET, UK, IST or JST, or an offset such as UTC+5:30.` |
