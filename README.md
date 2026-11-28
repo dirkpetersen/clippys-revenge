@@ -169,7 +169,8 @@ a configured shared mailbox's address; search tools also accept `all`).
 | `create_draft` | Saves a new draft (never sends), with signature and attachments |
 | `reply_draft` | Saves a reply or reply-all draft (never sends) |
 | `list_events` | Calendar events in a date range |
-| `find_free_times` | Free/busy based meeting slot suggestions for you and others, ranked by your calendar, with ready-to-paste options (optionally with CET) |
+| `find_free_times` | Free/busy based meeting slot suggestions for you and others, ranked by your calendar, with ready-to-paste options spread over days, also shown in the time zones of people outside your organization (learned locally, no online lookup) |
+| `set_domain_time_zone` | Remembers the time zone of an email domain outside your organization, when Clippy has it wrong or missing |
 | `create_meeting_draft` | Saves a meeting unsent in your calendar; you add the Teams or Zoom link and send it from Outlook |
 | `index_status` | Index size, sync state and last sync time per mailbox |
 | `email_stats` | Counts mail grouped by sender, domain, recipient, folder, month, week, weekday or hour (counts and names only) |

@@ -40,7 +40,8 @@ next week when the five of us are free".
 - **Write drafts.** New mail and replies are saved as drafts in Outlook, with your
   signature and attachments. Clippy never sends them.
 - **Find meeting times.** `find_free_times` ranks free slots from everyone's calendar
-  and gives ready-to-paste options, with the time in CET for senders in Europe. See
+  and gives ready-to-paste options, also in the time zones of people outside your
+  organization. See
   [Calendar](calendar.md).
 - **Prepare meetings.** `create_meeting_draft` saves a meeting unsent in your calendar.
   The tray lists your **Draft invites** and shows a yellow badge until you send them.

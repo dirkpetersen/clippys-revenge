@@ -3,6 +3,41 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
+## v0.1.3 - 2026-11-28
+
+Meeting times now work for people in other time zones. Clippy has fourteen tools. Nothing
+is sent, no email is deleted or moved, and Clippy makes no online lookup.
+
+- **Spread over days.** When someone outside your organization is invited, the times
+  Clippy offers (in `find_free_times` and in AI drafts) fall on at least two days when
+  your calendar allows, with at most 3 of 5 on one day.
+- **Next to your meetings first.** Times right before or after your meetings, or at the
+  start or end of your working day, are ranked first. `find_free_times` reports the
+  second case as `adjacent: day_edge`.
+- **Office hours of the other side.** An option counts as in office hours when it is
+  between 08:00 and 18:00 in every shown zone. Those come first, and the rest follow in
+  a second list headed `Outside European office hours:` or, when a shown zone isn't in
+  Europe, `Outside office hours in some time zones:`.
+- **Up to 3 recipient zones per line.** Each option shows the time in the zones of the
+  people outside your organization, for example `(13:00–14:00 ET, 19:00–20:00 CET)`,
+  west to east, with the day name when the day differs. Zones without a short name show
+  an offset such as `UTC+8`. A Central European time part on the next day now also
+  shows its day name. `find_free_times` has a new `time_zones` parameter for zones you
+  name, and its result has `recipient_zones` that says what Clippy found and where it
+  came from.
+- **Zones learned locally.** Clippy works out a person's zone from the time zone offset
+  in the `Date` header of mail you received from their domain, and from a built-in
+  table of country domains. There is no online lookup. Only the domain, the offset, the
+  date and the zone name are stored, in your own index. The header text is never stored.
+  Mail stamped `+0000` and mail from inside your organization teach nothing; see
+  [Time zones](calendar.md#time-zones-of-people-outside-your-organization).
+- **New tool: `set_domain_time_zone`.** If a domain's zone is wrong, tell Claude and it
+  remembers the right one for everyone at that domain. Pass an empty zone to forget it.
+  A rebuild of the index forgets zones you set. See
+  [`set_domain_time_zone`](tools.md#set_domain_time_zone).
+- **Writing-style skill.** The meeting-times section is now version `v3`. Clippy
+  updates it by itself at start-up if you haven't edited the skill.
+
 ## v0.1.2 - 2026-11-16
 
 - Fixed: the one-time pass that fills in thread data for mail indexed by older versions

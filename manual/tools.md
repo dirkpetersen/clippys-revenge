@@ -1,6 +1,6 @@
 # Tools reference
 
-Clippy's Revenge gives Claude Code thirteen tools. You normally don't call them
+Clippy's Revenge gives Claude Code fourteen tools. You normally don't call them
 yourself: you ask Claude in plain language and it picks the right tool. This page
 lists every tool and its parameters, which is useful when you want to know what
 Claude can and can't do.
@@ -16,6 +16,7 @@ Claude can and can't do.
 | [`reply_draft`](#reply_draft) | Save a reply draft |
 | [`list_events`](#list_events) | List calendar events |
 | [`find_free_times`](#find_free_times) | Suggest meeting times from free/busy |
+| [`set_domain_time_zone`](#set_domain_time_zone) | Remember the time zone of an email domain outside your organization |
 | [`create_meeting_draft`](#create_meeting_draft) | Save a meeting unsent in your calendar. Nothing is sent |
 | [`index_status`](#index_status) | Show index and sync state |
 | [`email_stats`](#email_stats) | Count mail by sender, domain, folder or time |
@@ -38,12 +39,13 @@ There is no `send_meeting_invite` tool. Older versions had one; it was replaced 
   [allowed folders](security.md#file-access). `attachment_link` also creates a file,
   but only a short-lived private copy for a [download link](#attachment_link).
   `create_draft`, `reply_draft` and
-  `create_meeting_draft` create items in Outlook.
+  `create_meeting_draft` create items in Outlook. `set_domain_time_zone` only
+  writes one row to Clippy's own index (a domain and a zone), nothing in Outlook.
 - **Which tools need Outlook running.** `search_emails`, `email_stats`,
   `query_index` and `index_status` use the local index and work while Outlook is
   busy or closed. `get_message` falls back to Outlook for mail that isn't indexed.
-  Attachments, drafts, `list_events`, `find_free_times` and `create_meeting_draft`
-  always need Outlook.
+  Attachments, drafts, `list_events`, `find_free_times`, `create_meeting_draft` and
+  `set_domain_time_zone` (it checks which domain is yours) always need Outlook.
 
 ## Common conventions
 
@@ -574,9 +576,11 @@ a ready-to-show `text`, and `offers`: options of exactly `duration_minutes`, wit
 example, people outside your organization) are listed in `unknown_attendees` and
 ignored.
 
-**Ranking.** Times right before or after one of your meetings come first (within 15
-minutes, on the same day), then times next to a tentative meeting, then everything
-else, each group in date order. `adjacent` says which: `busy`, `tentative` or `none`.
+**Ranking.** Times right before or after one of your meetings, or at the start or end
+of your working day, come first (within 15 minutes of a meeting, on the same day),
+then times next to a tentative meeting, then everything else, each group in date
+order. `adjacent` says which: `busy`, `day_edge`, `tentative` or `none`. The working
+day is `earliest_hour` to `latest_hour`, or the hours from Settings.
 Free/busy can't tell a meeting from other busy time, so "next to a meeting" means
 "next to busy time". Without your own calendar (`include_me=false`, or your free/busy
 can't be read), every time is `none`. Whether tentative time blocks a slot follows
@@ -593,12 +597,31 @@ its end) and never overlap each other:
 2. Wed 11/19  14:00–15:00 PT  (23:00–00:00 CET)
 ```
 
-With `offer_cet=true` (for someone in Europe) each line also shows the time in
-Central European time, always labelled `CET`, also in summer. Options between 08:00
-and 18:00 CET come first. If there are fewer than wanted, the rest follow in a second
-list headed `Outside European office hours:`, numbered on from the first. Each
-offer has `list`: `main` or `outside_hours`. If your PC is already on Central
-European time, there is no CET part and no second list. See [Meeting times in AI drafts](ai-drafts.md#meeting-times).
+**Time zones and days.** For each recipient outside your organization, Clippy looks up
+the time zone itself (never online; see
+[Where the zones come from](calendar.md#where-the-zones-come-from)) and each line also
+shows the time in up to 3 of those zones, west to east, with the day name when the
+day differs:
+
+```
+1. Tue 12/2  10:00–11:00 PT  (13:00–14:00 ET, 19:00–20:00 CET)
+2. Tue 12/2  17:00–18:00 PT  (Wed 10:00–11:00 JST)
+```
+
+Options that are between 08:00 and 18:00 in every shown zone come first. If there are
+fewer than wanted, the rest follow in a second list, numbered on from the first,
+headed `Outside European office hours:` when every shown zone is European and
+`Outside office hours in some time zones:` otherwise. Each offer has `list`: `main`
+or `outside_hours`. With a recipient outside your organization, the options are also
+spread over at least two days when the calendar allows, at most half of them
+(rounded up) on one day. Zones with a short name show it (`ET`, `CET`, `JST`, and so
+on, the same all year); others show `UTC+8` or `UTC+5:30`. If your own offset equals
+a zone's, that zone is left out.
+
+`time_zones` adds zones you know the recipients are in. `offer_cet=true` (for someone
+in Europe whose zone Clippy doesn't know) adds CET after them; it is one of the
+up to 3 shown zones. If your PC is already on Central European time, there is no CET
+part for it. See [Meeting times in AI drafts](ai-drafts.md#meeting-times).
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -612,19 +635,27 @@ European time, there is no CET part and no second list. See [Meeting times in AI
 | `include_me` | bool | Also check the calendar owner (default true) |
 | `max_suggestions` | int | 1 to 20 (default 5). Also the most `offers` returned |
 | `mailbox` | string | Empty means your calendar, or an enabled shared mailbox |
-| `offer_cet` | bool | true when the person you are writing to is in Europe: offers also show CET, Europe office hours first (default false) |
+| `offer_cet` | bool | Set to true when the person you are writing to is in Europe and `recipient_zones` shows no European zone for them: each offer also shows the time in CET, and options between 08:00 and 18:00 in every shown zone come first, with the others in a second list (default false) |
+| `time_zones` | string | Extra time zones to show, up to 3, separated by `,` or `;`: IANA names such as `America/New_York`, short names such as `PT`, `ET`, `CET`, `UK`, `IST` or `JST`, or offsets such as `UTC+5:30`. Blank entries are ignored. More than 3 gives `time_zones takes at most 3 time zones.`; an unknown one gives `Unknown time zone "<input>". Use an IANA name such as America/New_York or Asia/Tokyo, a short name such as PT, ET, CET, UK, IST or JST, or an offset such as UTC+5:30.` Checked before Outlook is called |
 
 The result has `suggestions[]` (`n`, `label`, `start`, `end`, `adjacent`), `text`,
 `offers[]` (`n`, `label`, `start`, `end`, `adjacent`, `list`), `offer_text`,
-`unknown_attendees[]` and `attendees[]` (the people whose free/busy was read, with
-name and email). `start` and `end` are local times with offset, for example
+`unknown_attendees[]`, `attendees[]` (the people whose free/busy was read, with
+name and email) and `recipient_zones[]`: one entry per recipient outside your
+organization, in recipient order, with `email`, `zone` (the zone id or null), `label`
+(for example `ET`, or an offset such as `UTC+8`, or null) and `source`: `user` (set
+with `set_domain_time_zone`), `headers` (learned from the `Date` headers of mail you
+received), `tld` (the country in the address) or `none`. It is empty when there is no
+free time to offer or no recipient outside your organization. `start` and `end` are local times with offset, for example
 `2026-10-15T13:00:00-07:00`. With no suggestions, `text` says why: no readable
 free/busy, or no free block in the days searched. The server remembers nothing
 between calls, so to book option N, Claude passes that option's `start` and `end`
 to `create_meeting_draft`.
 
 If `offer_cet` is true but the PC has no Central European time zone, the offers have
-no CET part, and a warning is written to the log once.
+no CET part, and a warning is written to the log once. To find a recipient's zone,
+Clippy may read the `Date` header of up to 12 of your indexed emails per call (Outlook
+must be running); only the offset is kept.
 
 ??? example "Example request"
     "Find an hour next week for me and the two people on this email. One of
@@ -633,6 +664,38 @@ no CET part, and a warning is written to the log once.
     Claude calls `find_free_times` with `recipients` set to their two addresses,
     `duration_minutes=60`, `date_from` set to next Monday
     and `offer_cet=true`, then pastes `offer_text` into the email it drafts.
+
+### set_domain_time_zone
+
+Remembers the time zone of everyone at an email domain outside your organization, so
+that `find_free_times` and AI drafts show meeting times in it. Claude uses it only when
+you say Clippy has someone's time zone wrong or missing. The zone is kept in your own
+index until you clear it or use **Rebuild index…**. It changes nothing in Outlook. See
+[Where the zones come from](calendar.md#where-the-zones-come-from).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `domain` | string, required | A domain such as `example.org`, `@example.org`, or an address such as `bob@example.org` (the part after the last `@` is used) |
+| `time_zone` | string | An IANA name such as `America/New_York`, a short name such as `PT`, `ET`, `CET`, `UK`, `IST` or `JST`, or an offset such as `UTC+5:30`. Empty forgets the remembered zone |
+
+The result has `domain`, `time_zone` (the zone id now in effect for the domain, or
+null), `label` (for example `JST`, or an offset such as `UTC+8`, or null) and `source`:
+`user`, `headers`, `tld` or `none`. After clearing, the zone in effect may come from
+`headers` or `tld` again. Refusals:
+
+| Situation | What the message says |
+|---|---|
+| Not a domain | `"<input>" isn't a domain. Pass a domain such as contoso.com or an address such as bob@contoso.com.` |
+| Your own organization | `That's your own organization's domain. Clippy adds time zones only for people outside your organization.` |
+| A mail provider such as `gmail.com` | `<domain> is a mail provider used all over the world, so Clippy can't give it one time zone. Pass time_zones to find_free_times for this meeting instead.` |
+| Unknown zone | `Unknown time zone "<input>". Use an IANA name such as America/New_York or Asia/Tokyo, a short name such as PT, ET, CET, UK, IST or JST, or an offset such as UTC+5:30.` |
+| Index not open | `Clippy's index isn't open, so it can't remember time zones right now. Try again in a minute.` |
+
+??? example "Example request"
+    "Clippy shows the wrong time zone for people at example.org. They are in Tokyo."
+
+    Claude calls `set_domain_time_zone` with `domain="example.org"` and
+    `time_zone="Asia/Tokyo"`. The result has `source: "user"` and `label: "JST"`.
 
 ### create_meeting_draft
 
