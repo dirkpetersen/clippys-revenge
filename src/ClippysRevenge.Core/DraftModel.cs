@@ -53,11 +53,11 @@ public static class DraftModel
 {
     /// <summary>SPEC 19.7 reply schema, compact, property order as in SPEC.</summary>
     public const string ReplySchema =
-        """{"type":"object","additionalProperties":false,"required":["needs_reply","confidence","reason"],"properties":{"needs_reply":{"type":"boolean"},"confidence":{"type":"number","minimum":0,"maximum":1},"reply_all":{"type":"boolean"},"body_html":{"type":"string"},"reason":{"type":"string","maxLength":200},"note_for_user":{"type":"string","maxLength":160},"meeting":{"type":"object","additionalProperties":false,"required":["requested"],"properties":{"requested":{"type":"boolean"},"duration_minutes":{"type":"integer","minimum":15,"maximum":480},"earliest_date":{"type":"string","maxLength":10},"latest_date":{"type":"string","maxLength":10},"outside_hours_heading":{"type":"string","maxLength":80}}}}}""";
+        """{"type":"object","additionalProperties":false,"required":["needs_reply","confidence","reason"],"properties":{"needs_reply":{"type":"boolean"},"confidence":{"type":"number","minimum":0,"maximum":1},"reply_all":{"type":"boolean"},"body_html":{"type":"string"},"reason":{"type":"string","maxLength":200},"note_for_user":{"type":"string","maxLength":160},"meeting":{"type":"object","additionalProperties":false,"required":["requested"],"properties":{"requested":{"type":"boolean"},"duration_minutes":{"type":"integer","minimum":15,"maximum":480},"earliest_date":{"type":"string","maxLength":10},"latest_date":{"type":"string","maxLength":10},"outside_hours_heading":{"type":"string","maxLength":80},"outside_hours_heading_other":{"type":"string","maxLength":80}}}}}""";
 
     /// <summary>SPEC 23.7 revisit schema, compact. "meeting" is byte-identical to ReplySchema's meeting object.</summary>
     public const string RevisitSchema =
-        """{"type":"object","additionalProperties":false,"required":["action","confidence","reason"],"properties":{"action":{"type":"string","enum":["keep","replace","remove"]},"confidence":{"type":"number","minimum":0,"maximum":1},"reply_all":{"type":"boolean"},"body_html":{"type":"string"},"reason":{"type":"string","maxLength":200},"note_for_user":{"type":"string","maxLength":160},"meeting":{"type":"object","additionalProperties":false,"required":["requested"],"properties":{"requested":{"type":"boolean"},"duration_minutes":{"type":"integer","minimum":15,"maximum":480},"earliest_date":{"type":"string","maxLength":10},"latest_date":{"type":"string","maxLength":10},"outside_hours_heading":{"type":"string","maxLength":80}}}}}""";
+        """{"type":"object","additionalProperties":false,"required":["action","confidence","reason"],"properties":{"action":{"type":"string","enum":["keep","replace","remove"]},"confidence":{"type":"number","minimum":0,"maximum":1},"reply_all":{"type":"boolean"},"body_html":{"type":"string"},"reason":{"type":"string","maxLength":200},"note_for_user":{"type":"string","maxLength":160},"meeting":{"type":"object","additionalProperties":false,"required":["requested"],"properties":{"requested":{"type":"boolean"},"duration_minutes":{"type":"integer","minimum":15,"maximum":480},"earliest_date":{"type":"string","maxLength":10},"latest_date":{"type":"string","maxLength":10},"outside_hours_heading":{"type":"string","maxLength":80},"outside_hours_heading_other":{"type":"string","maxLength":80}}}}}""";
 
     /// <summary>SPEC 19.6 style schema (used by M11.6).</summary>
     public const string StyleSchema =
@@ -149,7 +149,8 @@ public sealed record DraftReply(bool NeedsReply, double Confidence, bool? ReplyA
 /// <param name="LatestDate">Same rule as EarliestDate. Not compared with EarliestDate here (M13.4 does the range).</param>
 /// <param name="OutsideHoursHeading">The model's string as sent (not cleaned), or null when absent / not a string.
 /// Cleaning and the fallback to the default heading are SPEC 21.4's rule, applied where the heading is used (M13.1/M13.4).</param>
-public sealed record MeetingAsk(int? DurationMinutes, DateOnly? EarliestDate, DateOnly? LatestDate, string? OutsideHoursHeading)
+public sealed record MeetingAsk(int? DurationMinutes, DateOnly? EarliestDate, DateOnly? LatestDate, string? OutsideHoursHeading,
+    string? OutsideHoursHeadingOther = null)
 {
     public const int DefaultDurationMinutes = 60;
     public const int MinDurationMinutes = 15;
@@ -173,7 +174,12 @@ public sealed record MeetingAsk(int? DurationMinutes, DateOnly? EarliestDate, Da
             if (meeting.TryGetProperty("outside_hours_heading", out var oh) && oh.ValueKind == JsonValueKind.String)
                 heading = oh.GetString();
 
-            return new MeetingAsk(duration, Date(meeting, "earliest_date"), Date(meeting, "latest_date"), heading);
+            string? headingOther = null;
+            if (meeting.TryGetProperty("outside_hours_heading_other", out var oho) && oho.ValueKind == JsonValueKind.String)
+                headingOther = oho.GetString();
+
+            return new MeetingAsk(duration, Date(meeting, "earliest_date"), Date(meeting, "latest_date"), heading,
+                headingOther);
         }
         catch (Exception)
         {

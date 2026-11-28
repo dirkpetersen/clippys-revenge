@@ -57,7 +57,8 @@ internal sealed class DraftHarness : IDisposable
     public List<AiNotice> NoticeMarks { get; } = [];
     public Action<AiNotice>? MarkNoticeShown { get; set; }
 
-    public DraftHarness(bool withMarkNoticeShown = true, FakeAttachmentSource? attachments = null)
+    public DraftHarness(bool withMarkNoticeShown = true, FakeAttachmentSource? attachments = null,
+        ZoneDirectory? zones = null)
     {
         Time.Advance(Start - ManualTimeProvider.T0);
         Indexes = new MailboxIndexes(_dir, [Shared]);
@@ -79,7 +80,8 @@ internal sealed class DraftHarness : IDisposable
             () => SignatureHtml, Hub, Balloons, () => Available, () => Paused, Zone, Time, Log,
             FreeBusy: FreeBusy, CentralEurope: () => Cet(), Facts: Facts,
             MarkNoticeShown: withMarkNoticeShown ? n => MarkNoticeShown?.Invoke(n) : null,
-            Attachments: attachments is null ? null : new DraftAttachments(attachments, Time, Log)));
+            Attachments: attachments is null ? null : new DraftAttachments(attachments, Time, Log),
+            Zones: zones));
     }
 
     public AiDraftingSettings Ai => Settings.AiDrafting;

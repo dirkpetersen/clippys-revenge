@@ -67,7 +67,8 @@ public sealed record DraftWorkerServices(
     Func<TimeZoneInfo?>? CentralEurope = null,        // null = SenderRegion.CentralEurope
     IFactsSource? Facts = null,                       // null = no facts block (prompts byte-identical to M16)
     Action<AiNotice>? MarkNoticeShown = null,         // null = the notice isn't persisted (shown once per process)
-    DraftAttachments? Attachments = null);            // null = attachment text is never read (prompts byte-identical to M18)
+    DraftAttachments? Attachments = null,
+    ZoneDirectory? Zones = null);          // null = attachment text is never read (prompts byte-identical to M18)
 
 public enum DraftPassEnd
 {
@@ -206,7 +207,8 @@ public sealed partial class DraftWorker : BackgroundService
         _s = services;
         _time = services.Time ?? TimeProvider.System;
         _log = services.Logger;
-        _meetings = new DraftMeetingTimes(services.FreeBusy, services.Zone, services.CentralEurope ?? SenderRegion.CentralEurope);
+        _meetings = new DraftMeetingTimes(services.FreeBusy, services.Zone, services.CentralEurope ?? SenderRegion.CentralEurope,
+            services.Zones);
     }
 
     /// <summary>Test hook: how many times the loop has started waiting for its next pass.</summary>
