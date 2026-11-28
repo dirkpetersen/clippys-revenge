@@ -1818,7 +1818,9 @@ capped at 60.
   call, also when `mailbox` is set or `include_me` is false) decides which
   recipients are external (`OrgDomains.IsInternal`, with the shared
   mailbox's address as the mailbox address). The owner is never a
-  recipient here.
+  recipient here. A blank or unknown own SMTP means nobody is external:
+  no day cap and no recipient zone lookups; forced `time_zones` and
+  `offer_cet` still apply (M21 review).
 - When there is at least one free block, the external recipients' zones
   are resolved (`ZoneDirectory.ResolveAsync`, `Interactive`, which may
   read up to 12 `Date` headers) and shown (§21.11); with external
@@ -5788,8 +5790,11 @@ case-insensitive:
   (0–14), optionally `:` and two minute digits (00–59), e.g. `UTC+5:30`,
   `GMT-3`, `UTC+08:00` → `UTC±hh:mm`;
 - an IANA or Windows id that `TimeZoneInfo.FindSystemTimeZoneById`
-  knows: stored as given (a Windows id is converted to IANA with
-  `TimeZoneInfo.TryConvertWindowsIdToIanaId` when possible).
+  knows: an id that matches a table entry case-insensitively is stored
+  as the table's canonical IANA id (`europe/berlin` → `Europe/Berlin`);
+  any other id is stored as the resolved `TimeZoneInfo.Id` (a Windows id
+  is converted to IANA with `TimeZoneInfo.TryConvertWindowsIdToIanaId`
+  when possible) (M21 review).
 Anything else is unknown.
 
 **Storage** (schema 6, §9.1; own index only). Shared indexes get the
@@ -5913,6 +5918,9 @@ attendees the selection is exactly §21.3/§21.4 (no cap).
   at least two labels. Else
   `"<input>" isn't a domain. Pass a domain such as contoso.com or an address such as bob@contoso.com.`
   (`<input>` cut to 100 characters).
+- Own SMTP blank or unknown (checked first, nothing stored; M21 review):
+  `Clippy doesn't know your own email address yet, so it can't tell whether that domain is outside your organization. Try again once Outlook is ready.`
+  (`ZoneTexts.OwnUnknown`).
 - The own organization (`OrgDomains.IsInternal("x@" + domain, ownSmtp, null)`,
   own SMTP from `IFreeBusySource.GetCurrentUserAsync(Interactive)`):
   `That's your own organization's domain. Clippy adds time zones only for people outside your organization.`

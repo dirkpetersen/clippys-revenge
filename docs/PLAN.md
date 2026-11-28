@@ -221,7 +221,7 @@ v0.0.1 release.
 - [ ] M20.6 End-to-end check by the user: edit three AI drafts before sending them (e.g. shorten the opening); after the next sync see "noted how you edited 3 sent drafts"; check in Outlook that the sent copies kept `ClippyDraft = ai` and `PR_IN_REPLY_TO_ID` (e.g. with MFCMAPI or OutlookSpy) and that their EntryIDs differ from the drafts'; press Regenerate and check the skill has an "Edits I usually make to drafts" section; select an email and use *Don't draft for this sender*, check the balloon and the new line in Settings → *Never draft for*, and that the domain item refuses your own domain. Record the result in the Log `{arch:skip}` (deps: M20.4 released)
 
 ## M21 Meeting times for external people: recipient time zones, day spread, day-edge ranking (SPEC §21.2, §21.3, §21.5, §21.6, §21.7, §21.10–§21.14, §11.8, §9.1, §18 2026-11-28; user requests 2026-11-28; no online lookup, no hard-rule change) — deps: M20 done
-- Review: [ ] pending
+- Review: [x] done (8e4f9d5)
 
 Parallel: M21.1, M21.2 and M21.7 can start at once (disjoint files). M21.3 after M21.1 (uses its records), in parallel with M21.2. M21.4 after M21.2 + M21.3. M21.5 and M21.6 in parallel after M21.2 + M21.4. M21.8 after M21.5 + M21.6.
 
@@ -367,3 +367,4 @@ Append one line per finished task: `YYYY-MM-DD M#.# <short summary> (<commit>)`.
 2026-11-28 M21.6 AI-draft zones, day cap, second heading (d349ab0); note: StyleSkillFilesTests.Refresh_updates_an_unedited_v2_skill_to_v3 failed once under full-suite load, passed on rerun
 2026-11-28 M21.8 App wiring, OutlookDateOffsetSource, set_domain_time_zone (2ebd35b); M21.9 live tests (dabe7b4)
 2026-11-28 M21.10 user docs and changelog v0.1.3 (d12157b)
+2026-11-28 M21 review: APPROVED, no blocking; non-blocking fixes 8e4f9d5 (date-offset resolve errors, IANA id canonicalised, blank own SMTP, live-test skip order, comment, BOM); version 0.1.3
