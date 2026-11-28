@@ -16,7 +16,7 @@ internal sealed record FilterSql(string From, string Where, DynamicParameters Pa
 /// <summary>SQLite + FTS5 index for one mailbox (SPEC §9).</summary>
 public sealed partial class EmailIndex
 {
-    public const int SchemaVersion = 5;
+    public const int SchemaVersion = 6;
     public const string ThreadMetaCompleteKey = "thread_meta_complete";
     public static readonly TimeSpan DecisionRetention = TimeSpan.FromDays(30);
     public const int MaxDecisionAttempts = 3;
@@ -169,8 +169,27 @@ public sealed partial class EmailIndex
     private static void Step5(SqliteConnection conn, SqliteTransaction tx) =>
         conn.Execute(Step5Ddl, transaction: tx);
 
+    // Recipient time zones (SPEC 9.1, 21.10): offsets and zone ids per domain, never header text.
+    private const string Step6Ddl = """
+        CREATE TABLE IF NOT EXISTS domain_zone_obs (
+          email_id INTEGER PRIMARY KEY REFERENCES emails(id) ON DELETE CASCADE,
+          domain TEXT NOT NULL,
+          offset_minutes INTEGER,
+          observed INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS ix_dzo_domain ON domain_zone_obs(domain);
+        CREATE TABLE IF NOT EXISTS domain_zones (
+          domain TEXT PRIMARY KEY,
+          zone_id TEXT NOT NULL,
+          source TEXT NOT NULL,
+          samples INTEGER NOT NULL,
+          updated INTEGER NOT NULL);
+        """;
+
+    private static void Step6(SqliteConnection conn, SqliteTransaction tx) =>
+        conn.Execute(Step6Ddl, transaction: tx);
+
     // Step n upgrades n-1 -> n.
-    private static readonly Action<SqliteConnection, SqliteTransaction>[] Migrations = [Step1, Step2, Step3, Step4, Step5];
+    private static readonly Action<SqliteConnection, SqliteTransaction>[] Migrations = [Step1, Step2, Step3, Step4, Step5, Step6];
 
     private const string UpsertSql = """
         INSERT INTO emails (entry_id, store_id, internet_message_id, folder, subject, sender_name, sender_email,
@@ -476,6 +495,11 @@ public sealed partial class EmailIndex
                 new { t = (DateTimeOffset.UtcNow - DecisionRetention).ToUnixTimeSeconds() }, tx);
             conn.Execute("DELETE FROM ai_calls WHERE at < @t",
                 new { t = (DateTimeOffset.UtcNow - DecisionRetention).ToUnixTimeSeconds() }, tx);
+            conn.Execute("""
+                DELETE FROM domain_zones WHERE source = 'headers' AND NOT EXISTS (
+                  SELECT 1 FROM domain_zone_obs o WHERE o.domain = domain_zones.domain
+                    AND o.offset_minutes IS NOT NULL AND o.offset_minutes <> 0)
+                """, transaction: tx);
             tx.Commit();
         }
         if (removed > 0 && removed * 10L > before)

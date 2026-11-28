@@ -373,6 +373,6 @@ public class IndexQueryTests : IndexQueryFixture
             using var rd = cmd.ExecuteReader();
             Assert.False(rd.Read());
         }
-        Assert.Equal("5", fresh.GetMeta("schema_version"));
+        Assert.Equal("6", fresh.GetMeta("schema_version"));
     }
 }

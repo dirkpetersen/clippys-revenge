@@ -80,7 +80,7 @@ public class EmailIndexMigrationTests : IDisposable
     {
         var path = NewV1();
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV2Objects(path);
         AssertV3Objects(path);
     }
@@ -150,7 +150,7 @@ public class EmailIndexMigrationTests : IDisposable
             c.Execute("CREATE INDEX ix_emails_irt ON emails(in_reply_to)");
         }
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV2Objects(path);
         AssertV3Objects(path);
     }
@@ -162,7 +162,7 @@ public class EmailIndexMigrationTests : IDisposable
         _ = new EmailIndex(path);
         var before = Snapshot(path);
         for (var i = 0; i < 3; i++) _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         Assert.Equal(before, Snapshot(path));
         Assert.Null(Meta(path, "thread_meta_complete"));
         AssertV2Objects(path);
@@ -183,7 +183,7 @@ public class EmailIndexMigrationTests : IDisposable
         Assert.Equal(before, Snapshot(path));
 
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV2Objects(path);
         AssertV3Objects(path);
         Assert.Equal(before, Snapshot(path));
@@ -194,7 +194,7 @@ public class EmailIndexMigrationTests : IDisposable
     {
         var path = NewV1();
         await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => new EmailIndex(path))));
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV2Objects(path);
         AssertV3Objects(path);
     }
@@ -204,7 +204,7 @@ public class EmailIndexMigrationTests : IDisposable
     {
         var path = Path.Combine(_dir, "new.db");
         var ix = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV2Objects(path);
         Assert.Equal("1", ix.GetMeta("thread_meta_complete"));
     }
@@ -213,11 +213,11 @@ public class EmailIndexMigrationTests : IDisposable
     public void Newer_schema_is_refused_and_file_unchanged()
     {
         var path = NewV1();
-        using (var c = Raw(path)) c.Execute("UPDATE meta SET value = '6' WHERE key = 'schema_version'");
+        using (var c = Raw(path)) c.Execute("UPDATE meta SET value = '7' WHERE key = 'schema_version'");
         var before = Snapshot(path);
         var ex = Assert.Throws<InvalidOperationException>(() => new EmailIndex(path));
-        Assert.Contains("supports up to 5", ex.Message);
-        Assert.Equal("6", Meta(path, "schema_version"));
+        Assert.Contains("supports up to 6", ex.Message);
+        Assert.Equal("7", Meta(path, "schema_version"));
         Assert.Equal(0, Count(path, "SELECT COUNT(*) FROM pragma_table_info('emails') WHERE name = 'in_reply_to'"));
         Assert.Equal(before, Snapshot(path));
     }
@@ -259,7 +259,7 @@ public class EmailIndexMigrationTests : IDisposable
         var path = NewV2();
         var before = FullSnapshot(path);
         var ix = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         Assert.Equal(before, FullSnapshot(path));
         Assert.Equal("1", Meta(path, "thread_meta_complete"));
         AssertV3Objects(path);
@@ -282,7 +282,7 @@ public class EmailIndexMigrationTests : IDisposable
         Assert.Equal(0, Count(path, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'ai_drafts'"));
         Assert.Equal(before, FullSnapshot(path));
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV3Objects(path);
     }
 
@@ -307,7 +307,7 @@ public class EmailIndexMigrationTests : IDisposable
             DateTimeOffset.FromUnixTimeSeconds(1_763_000_000), DateTimeOffset.FromUnixTimeSeconds(1_763_000_800));
         var before = FullSnapshot(path);
         for (var i = 0; i < 3; i++) _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         Assert.Equal(before, FullSnapshot(path));
         Assert.Equal(1, Count(path, "SELECT COUNT(*) FROM ai_drafts"));
     }
@@ -329,7 +329,7 @@ public class EmailIndexMigrationTests : IDisposable
                   updated INTEGER NOT NULL)
                 """);
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV3Objects(path);
     }
 
@@ -365,7 +365,7 @@ public class EmailIndexMigrationTests : IDisposable
         var path = NewV3();
         var before = V3Snapshot(path);
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV4Objects(path);
         Assert.Equal(before, V3Snapshot(path));
         Assert.Equal(0, Count(path, "SELECT COUNT(*) FROM ai_calls"));
@@ -383,7 +383,7 @@ public class EmailIndexMigrationTests : IDisposable
         Assert.Equal(0, Count(path, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'ai_calls'"));
         Assert.Equal(before, V3Snapshot(path));
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV4Objects(path);
     }
 
@@ -413,7 +413,7 @@ public class EmailIndexMigrationTests : IDisposable
                   input INTEGER, output INTEGER, cache_read INTEGER, cache_creation INTEGER)
                 """);
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV4Objects(path);
     }
 
@@ -425,7 +425,7 @@ public class EmailIndexMigrationTests : IDisposable
         ix.AddAiCall(DateTimeOffset.FromUnixTimeSeconds(1_763_000_000), ModelCallKind.Draft, "cli", true, new TokenUsage(1, 2, null, null));
         var before = V3Snapshot(path);
         for (var i = 0; i < 3; i++) _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         Assert.Equal(before, V3Snapshot(path));
         Assert.Equal(1, Count(path, "SELECT COUNT(*) FROM ai_calls"));
     }
@@ -463,7 +463,7 @@ public class EmailIndexMigrationTests : IDisposable
         var path = NewV4();
         var before = V4Snapshot(path);
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV5Objects(path);
         Assert.Equal(before, V4Snapshot(path));
         Assert.Equal(1, Count(path, "SELECT COUNT(*) FROM ai_calls"));
@@ -485,7 +485,7 @@ public class EmailIndexMigrationTests : IDisposable
         Assert.Equal(0, Count(path, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('ai_draft_texts', 'ai_edits')"));
         Assert.Equal(before, V4Snapshot(path));
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV5Objects(path);
         Assert.Equal(before, V4Snapshot(path));
     }
@@ -517,7 +517,7 @@ public class EmailIndexMigrationTests : IDisposable
                   updated INTEGER NOT NULL)
                 """);
         _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         AssertV5Objects(path);
     }
 
@@ -529,8 +529,70 @@ public class EmailIndexMigrationTests : IDisposable
         ix.RecordAiDraftText("D9", "", "<A@x>", DateTimeOffset.FromUnixTimeSeconds(1_763_000_000), "hello");
         var before = V4Snapshot(path);
         for (var i = 0; i < 3; i++) _ = new EmailIndex(path);
-        Assert.Equal("5", Meta(path, "schema_version"));
+        Assert.Equal("6", Meta(path, "schema_version"));
         Assert.Equal(before, V4Snapshot(path));
         Assert.Equal(1, Count(path, "SELECT COUNT(*) FROM ai_draft_texts"));
+    }
+
+    // ---- schema 6 (domain_zone_obs, domain_zones) ----
+
+    private string V5Path => Path.Combine(_dir, "v5.db");
+
+    private static void AssertV6Objects(string path)
+    {
+        using var c = Raw(path);
+        var names = c.Query<(string type, string name)>("SELECT type, name FROM sqlite_master").ToList();
+        foreach (var t in new[] { "domain_zone_obs", "domain_zones" })
+            Assert.Contains(("table", t), names);
+        Assert.Contains(("index", "ix_dzo_domain"), names);
+    }
+
+    [Fact]
+    public void V5_file_migrates_to_version_6_and_keeps_rows()
+    {
+        SchemaV5.Create(V5Path);
+        var before = V4Snapshot(V5Path);
+        _ = new EmailIndex(V5Path);
+        Assert.Equal("6", Meta(V5Path, "schema_version"));
+        AssertV6Objects(V5Path);
+        Assert.Equal(before, V4Snapshot(V5Path));
+        Assert.Equal(1, Count(V5Path, "SELECT COUNT(*) FROM ai_edits"));
+        Assert.Equal(0, Count(V5Path, "SELECT COUNT(*) FROM domain_zone_obs"));
+        Assert.Equal(0, Count(V5Path, "SELECT COUNT(*) FROM domain_zones"));
+    }
+
+    [Fact]
+    public void V4_file_migrates_to_version_6()
+    {
+        var path = NewV4();
+        _ = new EmailIndex(path);
+        Assert.Equal("6", Meta(path, "schema_version"));
+        AssertV5Objects(path);
+        AssertV6Objects(path);
+    }
+
+    [Fact]
+    public void V1_file_migrates_to_version_6()
+    {
+        var path = NewV1();
+        _ = new EmailIndex(path);
+        Assert.Equal("6", Meta(path, "schema_version"));
+        AssertV6Objects(path);
+    }
+
+    [Fact]
+    public void Failure_in_step_6_rolls_back_to_version_5()
+    {
+        SchemaV5.Create(V5Path);
+        var before = V4Snapshot(V5Path);
+        Assert.Throws<InvalidOperationException>(() =>
+            new EmailIndex(V5Path, n => { if (n == 6) throw new InvalidOperationException("boom"); }));
+        SqliteConnection.ClearAllPools();
+        Assert.Equal("5", Meta(V5Path, "schema_version"));
+        Assert.Equal(0, Count(V5Path, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('domain_zone_obs', 'domain_zones')"));
+        Assert.Equal(before, V4Snapshot(V5Path));
+        _ = new EmailIndex(V5Path);
+        Assert.Equal("6", Meta(V5Path, "schema_version"));
+        AssertV6Objects(V5Path);
     }
 }
