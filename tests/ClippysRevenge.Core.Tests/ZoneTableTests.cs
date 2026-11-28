@@ -62,6 +62,8 @@ public class ZoneTableTests
     [InlineData("gmt-3", "UTC-03:00")]
     [InlineData("UTC+08:00", "UTC+08:00")]
     [InlineData("Asia/Tokyo", "Asia/Tokyo")]
+    [InlineData("europe/berlin", "Europe/Berlin")]
+    [InlineData("AMERICA/new_york", "America/New_York")]
     public void TryParseUserZone_Ok(string text, string expected)
     {
         Assert.True(ZoneTable.TryParseUserZone(text, out var id));

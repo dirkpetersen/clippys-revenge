@@ -20,11 +20,12 @@ public sealed class DomainZoneToolTests : IDisposable
     private sealed class Identity : IFreeBusySource
     {
         public int Calls { get; private set; }
+        public string Email { get; set; } = "me@contoso.com";
 
         public Task<Recipient> GetCurrentUserAsync(WorkPriority priority, CancellationToken ct)
         {
             Calls++;
-            return Task.FromResult(new Recipient("Me", "me@contoso.com"));
+            return Task.FromResult(new Recipient("Me", Email));
         }
 
         public Task<string?> GetFreeBusyAsync(string email, DateTime from, DateTime to, int intervalMinutes,
@@ -83,6 +84,15 @@ public sealed class DomainZoneToolTests : IDisposable
         }
         var ok = await Set(t, "contoso.org", "CET");
         Assert.Equal("contoso.org", ok.Domain);
+    }
+
+    [Fact]
+    public async Task Unknown_own_address_refuses()
+    {
+        var (t, id, _) = Make();
+        id.Email = "";
+        var e = await Assert.ThrowsAsync<McpException>(() => Set(t, "acme.com", "ET"));
+        Assert.Equal(ZoneTexts.OwnUnknown, e.Message);
     }
 
     [Fact]

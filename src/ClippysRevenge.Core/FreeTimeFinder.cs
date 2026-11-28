@@ -193,7 +193,7 @@ public sealed class FreeTimeFinder(
         if (ownSmtp is null && parsed.Count > 0)
             ownSmtp = (await source.GetCurrentUserAsync(WorkPriority.Interactive, ct).ConfigureAwait(false)).Email;
         var external = new List<string>();
-        foreach (var p in parsed)
+        foreach (var p in string.IsNullOrWhiteSpace(ownSmtp) ? [] : parsed)   // unknown own address = nobody is external
         {
             var em = p.Email.Trim();
             if (OrgDomains.IsExternal(em, ownSmtp, shared?.Smtp)

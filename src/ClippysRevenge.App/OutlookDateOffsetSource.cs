@@ -39,8 +39,9 @@ internal sealed class OutlookDateOffsetSource(OutlookWorker worker, OutlookMail 
             {
                 r = mail.Resolve(app, item.EntryId);
             }
-            catch (ItemNotFoundException)
+            catch (Exception ex) when (ex is ItemNotFoundException || !ComErrors.IsOutlookGone(ex))
             {
+                if (ex is not ItemNotFoundException) failed++;
                 result.Add(null);
                 continue;
             }

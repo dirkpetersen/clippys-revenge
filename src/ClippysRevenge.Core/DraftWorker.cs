@@ -67,8 +67,8 @@ public sealed record DraftWorkerServices(
     Func<TimeZoneInfo?>? CentralEurope = null,        // null = SenderRegion.CentralEurope
     IFactsSource? Facts = null,                       // null = no facts block (prompts byte-identical to M16)
     Action<AiNotice>? MarkNoticeShown = null,         // null = the notice isn't persisted (shown once per process)
-    DraftAttachments? Attachments = null,
-    ZoneDirectory? Zones = null);          // null = attachment text is never read (prompts byte-identical to M18)
+    DraftAttachments? Attachments = null,  // null = attachment text is never read (prompts byte-identical to M18)
+    ZoneDirectory? Zones = null);          // null = no recipient time zones
 
 public enum DraftPassEnd
 {

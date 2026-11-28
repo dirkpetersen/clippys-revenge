@@ -19,6 +19,7 @@ public class FreeTimeFinderTests
         public List<WorkPriority> UserPriorities { get; } = [];
         public int UserCalls { get; private set; }
         public Exception? Throw { get; set; }
+        public string UserEmail { get; set; } = "me@x.org";
 
         public Task<Recipient> GetCurrentUserAsync(WorkPriority priority, CancellationToken ct)
         {
@@ -26,7 +27,7 @@ public class FreeTimeFinderTests
             UserPriorities.Add(priority);
             UserCalls++;
             if (Throw is not null) throw Throw;
-            return Task.FromResult(new Recipient("Me", "me@x.org"));
+            return Task.FromResult(new Recipient("Me", UserEmail));
         }
 
         public Task<string?> GetFreeBusyAsync(string email, DateTime from, DateTime to, int intervalMinutes,
@@ -726,6 +727,17 @@ public class FreeTimeFinderTests
         var perDay = r.Offers.GroupBy(o => o.Start[..10]).Select(g => g.Count());
         Assert.All(perDay, n => Assert.True(n <= 3));
         Assert.True(r.Offers.Select(o => o.Start[..10]).Distinct().Count() >= 2);
+    }
+
+    [Fact]
+    public async Task Unknown_own_address_means_nobody_is_external()
+    {
+        var src = new FakeSource(FreeMap("anna@acme.de")) { UserEmail = "" };
+        var f = MakeZ(src, NoIndexZones(), Berlin);
+        var r = await Run(f, ZReq("Anna <anna@acme.de>"));
+        Assert.Empty(r.RecipientZones);
+        Assert.DoesNotContain("CET", r.OfferText);
+        Assert.Equal(5, r.Offers.Count);
     }
 
     [Fact]

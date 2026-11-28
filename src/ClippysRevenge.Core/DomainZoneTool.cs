@@ -11,6 +11,9 @@ public static class ZoneTexts
     public const string OwnDomain =
         "That's your own organization's domain. Clippy adds time zones only for people outside your organization.";
 
+    public const string OwnUnknown =
+        "Clippy doesn't know your own email address yet, so it can't tell whether that domain is outside your organization. Try again once Outlook is ready.";
+
     public const string IndexClosed =
         "Clippy's index isn't open, so it can't remember time zones right now. Try again in a minute.";
 
@@ -65,6 +68,7 @@ public sealed class DomainZoneTool(ZoneDirectory zones, IFreeBusySource identity
         if (OrgDomains.IsConsumerDomain(d)) throw new McpException(ZoneTexts.ConsumerDomain(d));
 
         var own = (await identity.GetCurrentUserAsync(WorkPriority.Interactive, ct).ConfigureAwait(false)).Email;
+        if (string.IsNullOrWhiteSpace(own)) throw new McpException(ZoneTexts.OwnUnknown);
         if (OrgDomains.IsInternal("x@" + d, own, null)) throw new McpException(ZoneTexts.OwnDomain);
 
         if (!zones.SetUserZone(d, zoneId)) throw new McpException(ZoneTexts.IndexClosed);

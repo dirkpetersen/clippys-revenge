@@ -254,6 +254,8 @@ public static partial class ZoneTable
                 if (span > MaxOffset) return false;
                 candidate = FixedId(m.Groups[1].Value == "-" ? span.Negate() : span);
             }
+            else if (ByIana.TryGetValue(t, out var known))
+                candidate = known.IanaId;
             else if (Find(t) is not null)
             {
                 string? iana = null;
@@ -262,7 +264,7 @@ public static partial class ZoneTable
                     if (TimeZoneInfo.TryConvertWindowsIdToIanaId(t, out var converted)) iana = converted;
                 }
                 catch (ArgumentException) { }
-                candidate = iana ?? t;
+                candidate = iana ?? Find(t)!.Id;
             }
         }
 

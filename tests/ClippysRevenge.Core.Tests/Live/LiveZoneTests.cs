@@ -82,6 +82,13 @@ public sealed partial class LiveZoneTests(LiveOutlook fx)
             return;
         }
 
+        if (r.Offers.Count == 0)
+        {
+            Assert.Equal("", r.OfferText);
+            fx.Result("zone-find-free-times", "no offers");
+            Assert.Skip("No free 30-minute time in the next 10 days; the offer lines can't be checked.");
+        }
+
         var rz = Assert.Single(r.RecipientZones);
         Assert.Equal(external, rz.Email, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(rz.Source, new[] { "none", "tld", "headers", "user" });
