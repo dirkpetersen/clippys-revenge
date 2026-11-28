@@ -1,4 +1,4 @@
-namespace ClippysRevenge.Core.Tests;
+﻿namespace ClippysRevenge.Core.Tests;
 
 public class MeetingTimesHtmlTests
 {
@@ -133,4 +133,60 @@ public class MeetingTimesHtmlTests
         Assert.Equal("</span>", DraftHtml.HighlightClose);
         Assert.True(MeetingTimesHtml.HasPlaceholder(DraftHtml.HighlightOpen + "[[meeting_times]]" + DraftHtml.HighlightClose));
     }
+
+    private static OwnerCalendar KnownOwner() => OwnerCalendar.FromFreeBusy("", new DateTime(2025, 12, 1), 15);
+
+    private static OfferZone Zone(string id, TimeZoneInfo z, string label, bool european) => new(id, z, label, european);
+
+    private static MeetingOfferSet NonEuropean()
+    {
+        var et = TimeZoneInfo.CreateCustomTimeZone("ET", TimeSpan.FromHours(-5), "ET", "ET");
+        var opts = new MeetingOfferOptions([], [Zone("America/New_York", et, "ET", false)], false);
+        return MeetingOffers.Build([new TimeRange(new DateTime(2025, 12, 2, 14, 0, 0), new DateTime(2025, 12, 2, 17, 0, 0))],
+            KnownOwner(), 60, 2, PT, null, opts);
+    }
+
+    private static MeetingOfferSet European()
+    {
+        var opts = new MeetingOfferOptions([], [Zone("Europe/Berlin", BER, "CET", true)], false);
+        return MeetingOffers.Build([new TimeRange(new DateTime(2025, 12, 2, 8, 0, 0), new DateTime(2025, 12, 2, 10, 0, 0))],
+            KnownOwner(), 60, 2, PT, null, opts);
+    }
+
+    [Fact]
+    public void InsertNonEuropeanUsesOtherHeading()
+    {
+        var set = NonEuropean();
+        Assert.False(set.OutsideHoursIsEuropean);
+        Assert.NotEmpty(set.OutsideHours);
+        var r = MeetingTimesHtml.Insert("<p>[[meeting_times]]</p>", set,
+            "Hors heures de bureau européennes", "Hors heures de bureau dans certains fuseaux");
+        Assert.Contains("<br><br>Hors heures de bureau dans certains fuseaux:<br>", r);
+        Assert.DoesNotContain("européennes", r);
+    }
+
+    [Fact]
+    public void InsertEuropeanUsesFirstHeading()
+    {
+        var set = European();
+        Assert.True(set.OutsideHoursIsEuropean);
+        Assert.NotEmpty(set.OutsideHours);
+        var r = MeetingTimesHtml.Insert("<p>[[meeting_times]]</p>", set,
+            "Hors heures de bureau européennes", "Hors heures de bureau dans certains fuseaux");
+        Assert.Contains("<br><br>Hors heures de bureau européennes:<br>", r);
+    }
+
+    [Fact]
+    public void InsertNullHeadingsUseDefaults()
+    {
+        Assert.Contains("<br><br>Outside office hours in some time zones:<br>",
+            MeetingTimesHtml.Insert("<p>[[meeting_times]]</p>", NonEuropean()));
+        Assert.Contains("<br><br>Outside European office hours:<br>",
+            MeetingTimesHtml.Insert("<p>[[meeting_times]]</p>", European()));
+    }
+
+    [Fact]
+    public void InsertEscapesOtherHeading() =>
+        Assert.Contains("<br><br>Tom &amp; Jerry:<br>",
+            MeetingTimesHtml.Insert("<p>[[meeting_times]]</p>", NonEuropean(), null, "Tom & Jerry"));
 }

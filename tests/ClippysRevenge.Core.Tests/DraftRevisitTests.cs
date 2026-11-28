@@ -29,7 +29,7 @@ public class DraftRevisitTests
     public void Wire_schema_reduces_as_expected()
     {
         Assert.True(AnthropicWireSchema.TryReduce(DraftModel.RevisitSchema, out var d));
-        using var expected = JsonDocument.Parse("""{"type":"object","additionalProperties":false,"required":["action","confidence","reason"],"properties":{"action":{"type":"string","enum":["keep","replace","remove"]},"confidence":{"type":"number"},"reply_all":{"type":"boolean"},"body_html":{"type":"string"},"reason":{"type":"string"},"note_for_user":{"type":"string"},"meeting":{"type":"object","additionalProperties":false,"required":["requested"],"properties":{"requested":{"type":"boolean"},"duration_minutes":{"type":"integer"},"earliest_date":{"type":"string"},"latest_date":{"type":"string"},"outside_hours_heading":{"type":"string"}}}}}""");
+        using var expected = JsonDocument.Parse("""{"type":"object","additionalProperties":false,"required":["action","confidence","reason"],"properties":{"action":{"type":"string","enum":["keep","replace","remove"]},"confidence":{"type":"number"},"reply_all":{"type":"boolean"},"body_html":{"type":"string"},"reason":{"type":"string"},"note_for_user":{"type":"string"},"meeting":{"type":"object","additionalProperties":false,"required":["requested"],"properties":{"requested":{"type":"boolean"},"duration_minutes":{"type":"integer"},"earliest_date":{"type":"string"},"latest_date":{"type":"string"},"outside_hours_heading":{"type":"string"},"outside_hours_heading_other":{"type":"string"}}}}}""");
         Assert.Equal(expected.RootElement.EnumerateObject().Select(p => p.Name), d.Keys);
         foreach (var p in expected.RootElement.EnumerateObject())
             Assert.True(JsonElement.DeepEquals(p.Value, d[p.Name]), p.Name);

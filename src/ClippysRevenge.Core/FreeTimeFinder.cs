@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
@@ -26,7 +26,8 @@ public sealed record FreeTimeRequest(
     bool IncludeMe = true,
     int MaxSuggestions = 5,
     string? Mailbox = null,
-    bool OfferCet = false);
+    bool OfferCet = false,
+    string? TimeZones = null);
 
 public sealed record FreeTimeSuggestion(
     [property: JsonPropertyName("n")] int N,
@@ -47,21 +48,30 @@ public sealed record FreeTimeAttendee(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("email")] string Email);
 
+public sealed record FreeTimeRecipientZone(
+    [property: JsonPropertyName("email")] string Email,
+    [property: JsonPropertyName("zone")] string? Zone,
+    [property: JsonPropertyName("label")] string? Label,
+    [property: JsonPropertyName("source")] string Source);
+
 public sealed record FreeTimesResult(
     [property: JsonPropertyName("suggestions")] IReadOnlyList<FreeTimeSuggestion> Suggestions,
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("offers")] IReadOnlyList<FreeTimeOffer> Offers,
     [property: JsonPropertyName("offer_text")] string OfferText,
     [property: JsonPropertyName("unknown_attendees")] IReadOnlyList<string> UnknownAttendees,
-    [property: JsonPropertyName("attendees")] IReadOnlyList<FreeTimeAttendee> Attendees);
+    [property: JsonPropertyName("attendees")] IReadOnlyList<FreeTimeAttendee> Attendees,
+    [property: JsonPropertyName("recipient_zones")] IReadOnlyList<FreeTimeRecipientZone> RecipientZones);
 
 public sealed class FreeTimeFinder(
     IFreeBusySource source,
     TimeProvider time,
     TimeZoneInfo timeZone,
     Func<TimeZoneInfo?>? centralEurope = null,
-    ILogger? logger = null)
+    ILogger? logger = null,
+    ZoneDirectory? zones = null)
 {
+    public const int MaxTimeZones = 3;
     public const int MaxDaysAhead = 60;
     public const int MaxAttendees = 50;
     public const int MaxSuggestionsCap = 20;
@@ -73,6 +83,23 @@ public sealed class FreeTimeFinder(
     private const string IsoFormat = "yyyy-MM-dd'T'HH:mm:sszzz";
 
     private int cetWarned;
+
+    /// <summary>Parses time_zones (SPEC 11.8): split on ',' and ';', trimmed, blanks ignored, duplicates (by zone id)
+    /// removed, order kept. Null/blank gives empty.</summary>
+    /// <exception cref="McpException">Too many entries or an unknown one.</exception>
+    public static IReadOnlyList<string> ParseTimeZones(string? timeZones)
+    {
+        if (string.IsNullOrWhiteSpace(timeZones)) return [];
+        var entries = timeZones.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (entries.Length > MaxTimeZones) throw new McpException(ZoneTexts.TooManyZones);
+        var ids = new List<string>();
+        foreach (var e in entries)
+        {
+            if (!ZoneTable.TryParseUserZone(e, out var id)) throw new McpException(ZoneTexts.UnknownZone(e));
+            if (!ids.Contains(id, StringComparer.Ordinal)) ids.Add(id);
+        }
+        return ids;
+    }
 
     public async Task<FreeTimesResult> FindAsync(FreeTimeRequest request, Settings settings, CancellationToken ct)
     {
@@ -103,6 +130,9 @@ public sealed class FreeTimeFinder(
         if (startHour is < 0 or > 23) throw new McpException("earliest_hour must be between 0 and 23.");
         if (endHour is < 1 or > 24) throw new McpException("latest_hour must be between 1 and 24.");
         if (endHour <= startHour) throw new McpException("latest_hour must be later than earliest_hour.");
+
+        // 3b. Forced zones
+        var forcedIds = ParseTimeZones(request.TimeZones);
 
         // 4. Clamps
         var days = Math.Clamp(request.DaysAhead, 1, MaxDaysAhead);
@@ -148,14 +178,27 @@ public sealed class FreeTimeFinder(
         // 8. Owner
         var attendees = new List<Recipient>(parsed);
         string? ownerEmail = null;
+        string? ownSmtp = null;
         if (request.IncludeMe)
         {
             var me = shared is null
                 ? await source.GetCurrentUserAsync(WorkPriority.Interactive, ct).ConfigureAwait(false)
                 : new Recipient(shared.DisplayName.Trim(), shared.Smtp.Trim());
             ownerEmail = me.Email;
+            if (shared is null) ownSmtp = me.Email;
             if (!attendees.Any(a => string.Equals(a.Email, me.Email, StringComparison.OrdinalIgnoreCase)))
                 attendees.Add(me);
+        }
+
+        if (ownSmtp is null && parsed.Count > 0)
+            ownSmtp = (await source.GetCurrentUserAsync(WorkPriority.Interactive, ct).ConfigureAwait(false)).Email;
+        var external = new List<string>();
+        foreach (var p in string.IsNullOrWhiteSpace(ownSmtp) ? [] : parsed)   // unknown own address = nobody is external
+        {
+            var em = p.Email.Trim();
+            if (OrgDomains.IsExternal(em, ownSmtp, shared?.Smtp)
+                && !external.Contains(em, StringComparer.OrdinalIgnoreCase))
+                external.Add(em);
         }
 
         // 9. Free/busy
@@ -189,6 +232,8 @@ public sealed class FreeTimeFinder(
                 owner = OwnerCalendar.FromFreeBusy(fb, from.Date, interval);
         }
 
+        owner = owner.WithWorkHours(startHour, endHour);
+
         // 10. Blocks (the whole list, ranked before max is applied)
         IReadOnlyList<TimeRange> blocks = known.Count == 0
             ? []
@@ -209,19 +254,42 @@ public sealed class FreeTimeFinder(
         // 12. Offers
         var offers = new List<FreeTimeOffer>();
         var offerText = "";
+        var recipientZones = new List<FreeTimeRecipientZone>();
         if (blocks.Count > 0)
         {
-            var cet = request.OfferCet ? (centralEurope ?? SenderRegion.CentralEurope)() : null;
-            var set = MeetingOffers.Build(blocks, owner, duration, max, timeZone, tzLabel,
-                europe: request.OfferCet, centralEurope: cet);
+            var directory = zones ?? new ZoneDirectory(() => null, null);
+            var resolved = await directory.ResolveAsync(external, WorkPriority.Interactive, ct).ConfigureAwait(false);
+
+            var forced = new List<OfferZone>();
+            foreach (var id in forcedIds)
+                if (ZoneDirectory.ToOfferZone(id) is { } fz) forced.Add(fz);
+            TimeZoneInfo? cet = null;
+            if (request.OfferCet)
+            {
+                cet = (centralEurope ?? SenderRegion.CentralEurope)();
+                if (cet is not null) forced.Add(new OfferZone("Europe/Berlin", cet, MeetingOffers.CetLabel, true));
+            }
+            var attendeeZones = new List<OfferZone>();
+            foreach (var r in resolved)
+                if (r.ZoneId is not null && ZoneDirectory.ToOfferZone(r.ZoneId) is { } az) attendeeZones.Add(az);
+
+            var options = new MeetingOfferOptions(forced, attendeeZones, external.Count > 0,
+                request.OfferCet && cet is null);
+            var set = MeetingOffers.Build(blocks, owner, duration, max, timeZone, tzLabel, options);
             foreach (var o in set.All)
                 offers.Add(new FreeTimeOffer(o.N, o.Line, Iso(o.Range.Start), Iso(o.Range.End),
                     MeetingRanking.Name(o.Tier), o.ListName));
             offerText = set.ToText();
             if (set.CetMissing && Interlocked.Exchange(ref cetWarned, 1) == 0)
                 logger?.LogWarning("{Message}", CetMissingWarning);
-        }
 
+            var instant = offers.Count > 0
+                ? DateTimeOffset.Parse(offers[0].Start, CultureInfo.InvariantCulture)
+                : time.GetUtcNow();
+            foreach (var r in resolved)
+                recipientZones.Add(new FreeTimeRecipientZone(r.Email, r.ZoneId, ZoneDirectory.LabelAt(r.ZoneId, instant),
+                    ZoneDirectory.SourceName(r.Source)));
+        }
         // 13. Result
         string text;
         if (suggestions.Count > 0)
@@ -236,7 +304,7 @@ public sealed class FreeTimeFinder(
 
         return new FreeTimesResult(
             suggestions, text, offers, offerText, unknown,
-            known.Select(a => new FreeTimeAttendee(a.Name, a.Email)).ToList());
+            known.Select(a => new FreeTimeAttendee(a.Name, a.Email)).ToList(), recipientZones);
     }
 
     private string Iso(DateTime x) =>

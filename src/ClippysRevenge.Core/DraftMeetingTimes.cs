@@ -49,13 +49,16 @@ public sealed class DraftMeetingTimes
     private readonly IFreeBusySource? _source;
     private readonly TimeZoneInfo _zone;
     private readonly Func<TimeZoneInfo?> _centralEurope;
+    private readonly ZoneDirectory? _zones;
 
     /// <param name="source">Null = no free/busy available (every ApplyAsync gives CalendarUnreadable, no calls).</param>
     /// <exception cref="ArgumentNullException">zone or centralEurope is null.</exception>
-    public DraftMeetingTimes(IFreeBusySource? source, TimeZoneInfo zone, Func<TimeZoneInfo?> centralEurope)
+    public DraftMeetingTimes(IFreeBusySource? source, TimeZoneInfo zone, Func<TimeZoneInfo?> centralEurope,
+        ZoneDirectory? zones = null)
     {
         ArgumentNullException.ThrowIfNull(zone);
         ArgumentNullException.ThrowIfNull(centralEurope);
+        _zones = zones;
         _source = source;
         _zone = zone;
         _centralEurope = centralEurope;
@@ -195,11 +198,39 @@ public sealed class DraftMeetingTimes
                 settings.BusinessDaysOnly, duration, localNow, IntervalMinutes);
             if (blocks.Count == 0) return NoFree(readable, false);
 
-            var cet = request.Europe ? _centralEurope() : null;
-            var set = MeetingOffers.Build(blocks, owner, duration, count, _zone, settings.TimeZoneLabel, request.Europe, cet);
+            var mailbox = string.IsNullOrEmpty(request.MailboxKey) ? null : request.MailboxKey;
+            var external = others.Where(e => OrgDomains.IsExternal(e, request.OwnSmtp, mailbox)).ToList();
+            var resolved = _zones is null || external.Count == 0
+                ? []
+                : await _zones.ResolveAsync(external, priority, ct).ConfigureAwait(false);
+
+            var attendeeZones = new List<OfferZone>();
+            foreach (var a in resolved)
+            {
+                if (a.ZoneId is null) continue;
+                if (ZoneDirectory.ToOfferZone(a.ZoneId) is { } oz) attendeeZones.Add(oz);
+            }
+
+            var sender = request.SenderEmail?.Trim();
+            var senderHasZone = sender is not null
+                && resolved.Any(a => a.ZoneId is not null && string.Equals(a.Email, sender, StringComparison.OrdinalIgnoreCase));
+            var cetMissing = false;
+            if (request.Europe && !senderHasZone)
+            {
+                var cet = _centralEurope();
+                if (cet is not null) attendeeZones.Insert(0, new OfferZone("Europe/Berlin", cet, MeetingOffers.CetLabel, true));
+                else cetMissing = true;
+            }
+
+            if (settings.WorkStartHour >= 0 && settings.WorkStartHour < settings.WorkEndHour && settings.WorkEndHour <= 24)
+                owner = owner.WithWorkHours(settings.WorkStartHour, settings.WorkEndHour);
+
+            var options = new MeetingOfferOptions([], attendeeZones, external.Count > 0, cetMissing);
+            var set = MeetingOffers.Build(blocks, owner, duration, count, _zone, settings.TimeZoneLabel, options);
             if (set.Count == 0) return NoFree(readable, set.CetMissing);
 
-            var html = MeetingTimesHtml.Insert(request.SanitizedHtml, set, request.Ask?.OutsideHoursHeading);
+            var html = MeetingTimesHtml.Insert(request.SanitizedHtml, set, request.Ask?.OutsideHoursHeading,
+                request.Ask?.OutsideHoursHeadingOther);
             return new MeetingTimesResult(html, MeetingTimesOutcome.Offered, set.Count, readable, checkedCount,
                 set.CetMissing, null);
         }

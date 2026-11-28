@@ -36,22 +36,118 @@ Things to know:
   counts as busy come from [Settings, Scheduling](settings.md#scheduling). Claude can
   override the hours and business days per call.
 - Suggestions are whole free blocks, in local time. They are ranked: times right
-  before or after your own meetings come first (within 15 minutes, on the same
-  day), then times next to tentative meetings, then the rest, each group in date
-  order. Free/busy can't tell a meeting from other busy time, so "next to a meeting"
-  means "next to busy time". If your own calendar isn't checked (`include_me` off, or
-  your free/busy can't be read), no time is ranked above another.
+  before or after your own meetings, or at the start or end of your working day,
+  come first (within 15 minutes of a meeting, on the same day), then times next to
+  tentative meetings, then the rest, each group in date order. Free/busy can't tell a
+  meeting from other busy time, so "next to a meeting" means "next to busy time". Each
+  suggestion's `adjacent` says `busy`, `day_edge`, `tentative` or `none`. If your own
+  calendar isn't checked (`include_me` off, or your free/busy can't be read), no time
+  is ranked above another.
 - At most 50 attendees, and at most 60 days ahead.
 - The tool offers free time from now on, with no extra lead time. AI drafts add a
   lead time of their own; see [AI drafts](ai-drafts.md#meeting-times).
 - Besides the blocks, the result has **offers** of exactly the meeting length and an
-  `offer_text` with one option per line, ready to paste into an email. For someone
-  in Europe, Claude sets `offer_cet` and each line also shows the time in CET, with
-  the options between 08:00 and 18:00 CET first and the others in a second list
-  headed `Outside European office hours:`. See
-  [`find_free_times`](tools.md#find_free_times).
+  `offer_text` with one option per line, ready to paste into an email. For people
+  outside your organization, each line also shows the time in their time zones; see
+  [Time zones of people outside your organization](#time-zones-of-people-outside-your-organization).
+  See [`find_free_times`](tools.md#find_free_times).
 - Clippy's [AI drafts](ai-drafts.md#meeting-times) use the same offers when an email
   asks for a meeting.
+
+## Time zones of people outside your organization
+
+When a recipient is outside your organization, Clippy looks up their time zone itself
+and shows each option in it, next to your own time. People inside your organization
+get no extra zone. An address counts as inside when it is your own address, the
+shared mailbox's address, or when it has the same domain as yours (or a subdomain of
+it), unless your own address is at a mail provider such as `gmail.com`: then everyone
+but you counts as outside.
+
+```
+1. Tue 12/2  10:00–11:00 PT  (13:00–14:00 ET, 19:00–20:00 CET)
+2. Tue 12/2  17:00–18:00 PT  (Wed 10:00–11:00 JST)
+```
+
+- **Up to 3 extra zones per line**, in order from west to east. A zone with the same
+  UTC offset as yours, or as a zone already shown, is left out. Zones you ask for
+  with `time_zones` or `offer_cet` come first, then the zone shared by most
+  recipients.
+- **Labels.** Zones with a well-known short name show it: `PT`, `MT`, `CT`, `ET`,
+  `AT`, `NT`, `AKT`, `HT`, `UK`, `WET`, `CET`, `EET`, `MSK`, `TRT`, `GST`, `IST`, `PKT`,
+  `SGT`, `HKT`, `JST`, `KST`, `AET`, `AWST`, `NZT`, `BRT`, `ART`, `SAST`, `WAT` and `EAT`.
+  The label doesn't change with the season, so Central European time stays `CET` in
+  summer. Other zones show their offset, such as `UTC+8` (China) or `UTC+5:30`.
+  When the time falls on a different day in that zone, the line shows the day name,
+  as in `Wed 10:00–11:00 JST`.
+- **Office hours of everyone.** An option is in office hours when, in every shown
+  zone, it starts at 08:00 or later and ends by 18:00 on the same day. Those options
+  come first. If there aren't enough, the others follow in a second list, numbered
+  on from the first. Its heading is `Outside European office hours:` when every
+  shown zone is in Europe, and `Outside office hours in some time zones:`
+  otherwise. This comes before everything else: a recipient is never offered a time
+  outside their office hours just to reach a second day.
+- **Spread over days.** When any recipient is outside your organization, the options
+  are spread over at least two days when your calendar allows, with at most half of
+  them (rounded up) on any one day: 3 of 5, 2 of 3 or 4. If only one day has free
+  time, the rest come from that day. Meetings with people inside your organization
+  are not spread.
+- **Next to your meetings first.** Within those rules, times right before or after
+  your meetings, or at the start or end of your working day, come before the others.
+  The start and end are your working hours for the search.
+
+### Where the zones come from
+
+Clippy never asks an online service where a domain is, because that would send the
+domains of your contacts out. A zone comes from the first of these that knows:
+
+1. **You.** A zone you set with
+   [`set_domain_time_zone`](tools.md#set_domain_time_zone).
+2. **Mail you received.** The time zone offset at the end of the `Date` header of mail
+   from that domain that is already in your index, for example `-0800`. Clippy
+   reads it from the mail when you ask for times (never while it syncs): at most 6
+   emails per domain and 12 per request, spread over different months so that both
+   summer and winter time are seen. It needs at least 3 usable offsets, and a zone
+   that fits at least 80 % of them: `-0800` in January and `-0700` in July give
+   `America/Los_Angeles`. Mail from a mail provider such as `gmail.com` teaches
+   nothing, because those addresses are used all over the world. Once a domain has
+   8 usable offsets, or 24 emails have been looked at, Clippy stops reading more.
+3. **The country in the address.** A built-in table for domains such as `.de`,
+   `.jp`, `.co.uk` or `.in`. Only countries where nearly everyone lives in one time
+   zone are in it. Domains such as `.com`, `.us`, `.ca`, `.au`, `.ru` and `.io` give no zone.
+4. **None.** The line then has no extra zone for that person.
+
+What is stored: for each email, the domain, the offset in minutes and the date, in your
+own index only (shared mailboxes' indexes never get any). Never the header text, an
+address or a subject. The tools can't read these tables, and they go away with the
+email when it ages out or the index is rebuilt. A zone you set yourself stays until
+you clear it or **Rebuild index…** deletes your own index, so after a rebuild you
+set it again.
+
+Known limits:
+
+- Offset `+0000` is ignored, because mail servers (Microsoft 365 often) stamp UTC
+  whatever the sender's zone. UK, Irish, Portuguese and Icelandic domains get their
+  zone from the country table instead.
+- Mail from inside your own Exchange organization has no such header and teaches
+  nothing.
+- A sender's mail program can write any offset.
+- A company with offices in several zones gets the zone most of its mail shows, or
+  none.
+- If all the mail seen is from summer, `America/Los_Angeles` can't be told from
+  `America/Phoenix`; Clippy picks Los Angeles.
+- A domain you have no mail from gets only the country table.
+
+### Choosing the zone yourself
+
+- For one request, ask Claude to pass `time_zones`, for example "ET", "Asia/Tokyo" or
+  "UTC+5:30" (up to 3, separated by `,` or `;`).
+- To fix a wrong zone for good, tell Claude, for example "Clippy has the wrong time
+  zone for example.org, it's Tokyo". Claude calls
+  [`set_domain_time_zone`](tools.md#set_domain_time_zone). Give an empty zone to
+  forget it again.
+- For someone in Europe whose zone Clippy doesn't know, Claude sets `offer_cet`.
+- `recipient_zones` in the result says what Clippy found for each outside recipient
+  and where it came from: `user`, `headers`, `tld` or `none`.
 
 ## Meeting drafts
 

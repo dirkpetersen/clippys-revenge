@@ -85,6 +85,9 @@ public class DraftPromptTests
             "[[check whether Tue 3 pm works]]", "today in <context>",
         })
             Assert.Contains(part, n);
+        Assert.Contains("- meeting.outside_hours_heading: the heading \"Outside European office hours:\" translated into the "
+            + "language of your reply, and meeting.outside_hours_heading_other: the heading \"Outside office hours in some "
+            + "time zones:\" translated the same way.\n", n);
     }
 
     [Fact]

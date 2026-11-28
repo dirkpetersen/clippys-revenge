@@ -143,54 +143,11 @@ public static class DraftAttachmentPlan
         var sender = senderEmail?.Trim();
         if (!MailAddresses.LooksLikeSmtp(sender)) return false;
 
-        var own = identity?.OwnSmtp;
-        if (!string.IsNullOrWhiteSpace(own) && sender!.Equals(own.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
-        if (!string.IsNullOrEmpty(mailbox) && sender!.Equals(mailbox.Trim(), StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        var ownDomain = DomainOf(own);
-        var d = DomainOf(sender);
-        if (ownDomain is null || d is null) return false;
-        // A consumer mail domain is not "your organization": only the user's own address counts there.
-        if (IsConsumerDomain(ownDomain)) return false;
-        return d == ownDomain || d.EndsWith("." + ownDomain, StringComparison.Ordinal);
+        return OrgDomains.IsInternal(sender, identity?.OwnSmtp, string.IsNullOrEmpty(mailbox) ? null : mailbox);
     }
 
     /// <summary>Well-known consumer mail domains (SPEC 26.3): never treated as the user's organization.</summary>
-    public static readonly IReadOnlyList<string> ConsumerMailDomains =
-    [
-        "outlook.com", "hotmail.com", "live.com", "msn.com", "gmail.com", "googlemail.com", "yahoo.com",
-        "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "web.de",
-        "hotmail.co.uk", "hotmail.fr", "hotmail.de", "outlook.de", "outlook.fr", "live.co.uk", "live.de",
-        "live.fr", "yahoo.co.uk", "yahoo.de", "yahoo.fr", "ymail.com", "rocketmail.com", "mail.com",
-        "t-online.de", "qq.com", "163.com", "126.com", "yandex.ru", "yandex.com", "mail.ru",
-        "comcast.net", "verizon.net", "att.net", "fastmail.com", "zoho.com",
-    ];
-
-    private static bool IsConsumerDomain(string domain)
-    {
-        foreach (var c in ConsumerMailDomains)
-            if (domain == c || domain.EndsWith("." + c, StringComparison.Ordinal)) return true;
-        // gmx.com, gmx.net, gmx.de, ...
-        if (domain.StartsWith("gmx.", StringComparison.Ordinal)) return true;
-        // Regional variants of the big providers: <name>.<cc>, <name>.co.<cc>, <name>.com.<cc> (exactly that
-        // second-level shape, so outlook.<cc> is consumer but a corporate name like outlook.contoso.com is not).
-        var parts = domain.Split('.');
-        if (parts.Length is < 2 or > 3 || parts[0] is not ("hotmail" or "outlook" or "live" or "yahoo")) return false;
-        var cc = parts[^1];
-        if (cc.Length != 2 || !char.IsAsciiLetter(cc[0]) || !char.IsAsciiLetter(cc[1])) return false;
-        return parts.Length == 2 || parts[1] is "co" or "com";
-    }
-
-    private static string? DomainOf(string? address)
-    {
-        if (address is null) return null;
-        var at = address.LastIndexOf('@');
-        if (at < 0) return null;
-        var d = address[(at + 1)..].Trim().ToLowerInvariant();
-        if (d.EndsWith('.')) d = d[..^1];
-        return d.Length == 0 ? null : d;
-    }
+    public static IReadOnlyList<string> ConsumerMailDomains => OrgDomains.ConsumerMailDomains;
 
     /// <summary>SPEC 26.1 tier-2 test against subject and own text (whole-token, case-insensitive).</summary>
     public static bool IsMentioned(string? subject, string ownText, string name)

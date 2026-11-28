@@ -103,7 +103,9 @@ half of the folder's indexed mail. Activity shows a line such as `Reconciled Inb
   confirmation, then deletes the index database for your mailbox or for all
   mailboxes and starts again from scratch. Search finds less until it finishes. Use
   it if results look wrong. It never changes your mail. After a rebuild the folder
-  order above applies again: Sent Items first.
+  order above applies again: Sent Items first. Rebuilding your own index also forgets
+  the time zones Clippy learned for [email domains](calendar.md#where-the-zones-come-from),
+  including the ones you set with `set_domain_time_zone`; set those again.
 
 ## Purge and retention
 

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace ClippysRevenge.Core.Tests;
 
@@ -213,13 +213,13 @@ public class MeetingOffersTests
 
     [Fact]
     public void FormatLineMidnightEnd() =>
-        Assert.Equal("1. Mon 11/17  23:00–00:00 PT", MeetingOffers.FormatLine(1, R(D(17, 23), D(18, 0)), "PT", null));
+        Assert.Equal("1. Mon 11/17  23:00–00:00 PT", MeetingOffers.FormatLine(1, R(D(17, 23), D(18, 0)), "PT", (TimeRange?)null));
 
     [Fact]
     public void FormatLineBlankLabel()
     {
-        Assert.Equal("3. Tue 11/18  10:00–11:00", MeetingOffers.FormatLine(3, Blk(18, 10, 11), "  ", null));
-        Assert.Equal("3. Tue 11/18  10:00–11:00", MeetingOffers.FormatLine(3, Blk(18, 10, 11), null, null));
+        Assert.Equal("3. Tue 11/18  10:00–11:00", MeetingOffers.FormatLine(3, Blk(18, 10, 11), "  ", (TimeRange?)null));
+        Assert.Equal("3. Tue 11/18  10:00–11:00", MeetingOffers.FormatLine(3, Blk(18, 10, 11), null, (TimeRange?)null));
     }
 
     [Fact]
@@ -243,8 +243,8 @@ public class MeetingOffersTests
     [Fact]
     public void FormatLineValidation()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => MeetingOffers.FormatLine(0, Blk(18, 10, 11), "PT", null));
-        Assert.Throws<ArgumentException>(() => MeetingOffers.FormatLine(1, R(D(18, 11), D(18, 10)), "PT", null));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MeetingOffers.FormatLine(0, Blk(18, 10, 11), "PT", (TimeRange?)null));
+        Assert.Throws<ArgumentException>(() => MeetingOffers.FormatLine(1, R(D(18, 11), D(18, 10)), "PT", (TimeRange?)null));
         Assert.Throws<ArgumentException>(() => MeetingOffers.FormatLine(1, Blk(18, 10, 11), "PT", R(D(18, 20), D(18, 19))));
     }
 
@@ -269,5 +269,203 @@ public class MeetingOffersTests
     {
         Assert.Equal(new string('a', 80) + ":", MeetingOffers.Heading(new string('a', 80)));
         Assert.Equal(MeetingOffers.OutsideHoursHeading, MeetingOffers.Heading(new string('a', 81)));
+    }
+
+    // ---------------------------------------------------------------- M21.2
+
+    private static TimeZoneInfo Fixed(string id, double hours) =>
+        TimeZoneInfo.CreateCustomTimeZone(id, TimeSpan.FromHours(hours), id, id);
+
+    private static readonly OfferZone ET = new("America/New_York", Fixed("ET", -5), "ET", false);
+    private static readonly OfferZone CET = new("Europe/Berlin", BER, "CET", true);
+    private static readonly OfferZone JST = new("Asia/Tokyo", Fixed("JST", 9), "JST", false);
+
+    private static DateTime T(int day, int h, int m = 0) => new(2025, 12, day, h, m, 0);
+    private static TimeRange TR(int day, int h1, int h2) => new(T(day, h1), T(day, h2));
+    private static OwnerCalendar Known() => OwnerCalendar.FromFreeBusy("", new DateTime(2025, 12, 1), 15);
+
+    [Fact]
+    public void FormatLineMultiZone()
+    {
+        Assert.Equal("1. Tue 12/2  10:00–11:00 PT  (13:00–14:00 ET, 19:00–20:00 CET)",
+            MeetingOffers.FormatLine(1, TR(2, 10, 11), "PT",
+                [new ZonedTime(TR(2, 13, 14), "ET"), new ZonedTime(TR(2, 19, 20), "CET")]));
+        Assert.Equal("2. Tue 12/2  17:00–18:00 PT  (Wed 10:00–11:00 JST)",
+            MeetingOffers.FormatLine(2, TR(2, 17, 18), "PT", [new ZonedTime(TR(3, 10, 11), "JST")]));
+        Assert.Equal("3. Tue 12/2  15:30–16:30 PT  (Wed 00:30–01:30 CET)",
+            MeetingOffers.FormatLine(3, new TimeRange(T(2, 15, 30), T(2, 16, 30)), "PT",
+                [new ZonedTime(new TimeRange(T(3, 0, 30), T(3, 1, 30)), "CET")]));
+        Assert.Equal("1. Tue 12/2  10:00–11:00", MeetingOffers.FormatLine(1, TR(2, 10, 11), " ", Array.Empty<ZonedTime>()));
+        Assert.Throws<ArgumentException>(() =>
+            MeetingOffers.FormatLine(1, TR(2, 10, 11), "PT", [new ZonedTime(TR(2, 13, 14), " ")]));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(3, 2)]
+    [InlineData(4, 2)]
+    [InlineData(5, 3)]
+    public void DayCapValues(int count, int cap) => Assert.Equal(cap, MeetingOffers.DayCap(count));
+
+    [Fact]
+    public void DayCapZeroThrows() => Assert.Throws<ArgumentOutOfRangeException>(() => MeetingOffers.DayCap(0));
+
+    private static List<TimeRange> Slots(int day, int count, int firstHour = 8, int step = 2) =>
+        Enumerable.Range(0, count).Select(k => new TimeRange(new DateTime(2025, 11, day, firstHour + k * step, 0, 0),
+            new DateTime(2025, 11, day, firstHour + k * step + 1, 0, 0))).ToList();
+
+    private static OwnerCalendar BusyBefore(IEnumerable<TimeRange> slots) =>
+        Owner(slots.Select(s => new TimeRange(s.Start.AddHours(-1), s.Start)), []);
+
+    [Fact]
+    public void SelectListsNoCapEqualsOldSelect()
+    {
+        var all = Slots(18, 4).Concat(Slots(19, 4)).Concat(Slots(20, 4)).ToList();
+        var owner = Owner([R(D(18, 9), D(18, 10)), R(D(19, 13), D(19, 14))], [R(D(20, 9), D(20, 10))]);
+        var inH = all.Where((_, i) => i % 3 != 0).ToList();
+        var outH = all.Where((_, i) => i % 3 == 0).Append(R(D(18, 8, 30), D(18, 9, 30))).ToList();
+        var main = MeetingOffers.Select(inH, owner, 10);
+        var second = MeetingOffers.Select(outH, owner, 10 - main.Count, main.Select(m => m.Range).ToList());
+        var (m2, s2) = MeetingOffers.SelectLists(inH, outH, owner, 10, null);
+        Assert.Equal(main.Select(x => x.Range), m2.Select(x => x.Range));
+        Assert.Equal(second.Select(x => x.Range), s2.Select(x => x.Range));
+    }
+
+    [Fact]
+    public void SelectListsCapSpreadsDays()
+    {
+        var tue = Slots(18, 6);
+        var wed = new List<TimeRange> { R(D(19, 10), D(19, 11)), R(D(19, 13), D(19, 14)) };
+        var (main, second) = MeetingOffers.SelectLists(tue.Concat(wed).ToList(), [], BusyBefore(tue), 5, 3);
+        Assert.Empty(second);
+        Assert.Equal(3, main.Count(x => x.Range.Start.Day == 18));
+        Assert.Equal(2, main.Count(x => x.Range.Start.Day == 19));
+        Assert.Equal([18, 18, 18, 19, 19], main.Select(x => x.Range.Start.Day).ToArray());
+    }
+
+    [Fact]
+    public void SelectListsOneDayFallsBackToUncapped()
+    {
+        var tue = Slots(18, 6);
+        var (main, _) = MeetingOffers.SelectLists(tue, [], BusyBefore(tue), 5, 3);
+        Assert.Equal(5, main.Count);
+    }
+
+    [Fact]
+    public void SelectListsFewOnSecondDay()
+    {
+        var tue = Slots(18, 6);
+        var (main, _) = MeetingOffers.SelectLists(tue.Append(R(D(19, 10), D(19, 11))).ToList(), [], BusyBefore(tue), 5, 3);
+        Assert.Equal(4, main.Count(x => x.Range.Start.Day == 18));
+        Assert.Equal(1, main.Count(x => x.Range.Start.Day == 19));
+    }
+
+    [Fact]
+    public void SelectListsOfficeHoursFirst()
+    {
+        var (main, second) = MeetingOffers.SelectLists(Slots(18, 5), Slots(19, 3), Owner([], []), 5, 3);
+        Assert.Equal(5, main.Count);
+        Assert.All(main, x => Assert.Equal(18, x.Range.Start.Day));
+        Assert.Empty(second);
+    }
+
+    [Fact]
+    public void SelectListsCapCountedAcrossLists()
+    {
+        var inH = Slots(18, 2);
+        var outH = Slots(18, 4, 12).Concat(Slots(20, 2)).ToList();
+        var (main, second) = MeetingOffers.SelectLists(inH, outH, Owner([], []), 5, 3);
+        Assert.Equal(2, main.Count);
+        Assert.Equal([18, 20, 20], second.Select(x => x.Range.Start.Day).ToArray());
+    }
+
+    [Fact]
+    public void SelectListsOverlapAcrossListsPrevented()
+    {
+        var (main, second) = MeetingOffers.SelectLists([R(D(18, 10), D(18, 11))], [R(D(18, 10, 30), D(18, 11, 30))],
+            Owner([], []), 2, null);
+        Assert.Single(main);
+        Assert.Empty(second);
+    }
+
+    [Fact]
+    public void SelectListsValidates()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => MeetingOffers.SelectLists([], [], Owner([], []), 0, null));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MeetingOffers.SelectLists([], [], Owner([], []), 1, 0));
+    }
+
+    [Fact]
+    public void BuildTwoZonesRequiresBoth()
+    {
+        var set = MeetingOffers.Build([TR(2, 8, 11)], Known(), 60, 3, PT, null,
+            new MeetingOfferOptions([], [ET, CET], false));
+        Assert.Equal(["ET", "CET"], set.ShownZones.Select(z => z.Label!).ToArray());
+        Assert.False(set.OutsideHoursIsEuropean);
+        var o = Assert.Single(set.Main);
+        Assert.Equal("1. Tue 12/2  08:00–09:00 PT  (11:00–12:00 ET, 17:00–18:00 CET)", o.Line);
+        Assert.Equal(2, o.Zones.Count);
+        Assert.True(set.CetShown);
+        Assert.NotEmpty(set.OutsideHours);
+        Assert.Contains("\n\nOutside office hours in some time zones:\n", set.ToText());
+    }
+
+    [Fact]
+    public void BuildEuropeanOnlyHeading()
+    {
+        var set = MeetingOffers.Build([TR(2, 8, 11)], Known(), 60, 3, PT, null,
+            new MeetingOfferOptions([], [CET], false));
+        Assert.True(set.OutsideHoursIsEuropean);
+        Assert.Contains("\n\nOutside European office hours:\n", set.ToText());
+    }
+
+    [Fact]
+    public void BuildSpreadDaysAppliesCap()
+    {
+        TimeRange[] blocks = [TR(2, 8, 14), TR(3, 10, 11)];
+        var spread = MeetingOffers.Build(blocks, OwnerCalendar.Unknown, 60, 4, PT, null,
+            new MeetingOfferOptions([], [], true));
+        var plain = MeetingOffers.Build(blocks, OwnerCalendar.Unknown, 60, 4, PT, null,
+            new MeetingOfferOptions([], [], false));
+        Assert.Contains(spread.Main, o => o.Range.Start.Day == 3);
+        Assert.DoesNotContain(plain.Main, o => o.Range.Start.Day == 3);
+    }
+
+    [Fact]
+    public void BuildOldOverloadCetMissing()
+    {
+        var set = MeetingOffers.Build([TR(2, 8, 11)], OwnerCalendar.Unknown, 60, 2, PT, null, true, null);
+        Assert.True(set.CetMissing);
+        Assert.False(set.CetShown);
+        Assert.Empty(set.ShownZones);
+        Assert.Empty(set.OutsideHours);
+        Assert.All(set.Main, o => Assert.Empty(o.Zones));
+    }
+
+    [Fact]
+    public void BuildOwnerInSameZoneShowsNoZones()
+    {
+        var set = MeetingOffers.Build([TR(2, 8, 11)], Known(), 60, 3, BER, null, new MeetingOfferOptions([], [CET], false));
+        Assert.Empty(set.ShownZones);
+        Assert.Empty(set.OutsideHours);
+    }
+
+    [Fact]
+    public void BuildDayEdgeRanksFirst()
+    {
+        var owner = Known().WithWorkHours(8, 17);
+        var set = MeetingOffers.Build([TR(2, 8, 12)], owner, 60, 1, PT, null, MeetingOfferOptions.None);
+        var o = Assert.Single(set.Main);
+        Assert.Equal(MeetingTier.DayEdge, o.Tier);
+        Assert.Equal(T(2, 8), o.Range.Start);
+    }
+
+    [Fact]
+    public void HeadingWithFallback()
+    {
+        Assert.Equal("Fallback:", MeetingOffers.Heading(null, "Fallback:"));
+        Assert.Equal("Fallback:", MeetingOffers.Heading("123", "Fallback:"));
+        Assert.Throws<ArgumentException>(() => MeetingOffers.Heading("x", " "));
     }
 }

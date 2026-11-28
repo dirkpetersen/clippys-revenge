@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
@@ -19,6 +19,7 @@ public class FreeTimeFinderTests
         public List<WorkPriority> UserPriorities { get; } = [];
         public int UserCalls { get; private set; }
         public Exception? Throw { get; set; }
+        public string UserEmail { get; set; } = "me@x.org";
 
         public Task<Recipient> GetCurrentUserAsync(WorkPriority priority, CancellationToken ct)
         {
@@ -26,7 +27,7 @@ public class FreeTimeFinderTests
             UserPriorities.Add(priority);
             UserCalls++;
             if (Throw is not null) throw Throw;
-            return Task.FromResult(new Recipient("Me", "me@x.org"));
+            return Task.FromResult(new Recipient("Me", UserEmail));
         }
 
         public Task<string?> GetFreeBusyAsync(string email, DateTime from, DateTime to, int intervalMinutes,
@@ -189,7 +190,7 @@ public class FreeTimeFinderTests
         var r = await Run(f, Req() with { IncludeMe = true });
         Assert.Equal(1, src.UserCalls);
         Assert.Equal(["a@x.org", "b@x.org", "me@x.org"], r.Attendees.Select(a => a.Email));
-        Assert.Equal(["1. Mon 10/12 11-12 PT", "2. Mon 10/12 1-5 PT"], r.Suggestions.Select(s => s.Label));
+        Assert.Equal(["1. Mon 10/12 1-5 PT", "2. Mon 10/12 11-12 PT"], r.Suggestions.Select(s => s.Label));
     }
 
     [Fact]
@@ -214,7 +215,7 @@ public class FreeTimeFinderTests
         map["help@x.org"] = Fb(L(12, 0), 1, '0');
         var (f, src) = Make(map);
         var r = await Run(f, Req() with { Mailbox = " Help@X.org ", IncludeMe = true }, WithShared());
-        Assert.Equal(0, src.UserCalls);
+        Assert.Equal(1, src.UserCalls);
         Assert.Contains(new FreeTimeAttendee("Helpdesk", "help@x.org"), r.Attendees);
         Assert.Contains(src.Calls, c => c.Email == "help@x.org");
     }
@@ -452,7 +453,7 @@ public class FreeTimeFinderTests
         var r = await Run(f, Req("A <a@x.org>; B <b@x.org>; C <c@x.org>"));
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(r));
         var root = doc.RootElement;
-        Assert.Equal(["suggestions", "text", "offers", "offer_text", "unknown_attendees", "attendees"], root.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["suggestions", "text", "offers", "offer_text", "unknown_attendees", "attendees", "recipient_zones"], root.EnumerateObject().Select(p => p.Name));
         Assert.Equal(["n", "label", "start", "end", "adjacent"], root.GetProperty("suggestions")[0].EnumerateObject().Select(p => p.Name));
         Assert.Equal(["name", "email"], root.GetProperty("attendees")[0].EnumerateObject().Select(p => p.Name));
 
@@ -480,15 +481,14 @@ public class FreeTimeFinderTests
 
     private static readonly string[] RLabels =
     [
-        "1. Wed 10/14 8-12 PT", "2. Wed 10/14 1-5 PT", "3. Tue 10/13 8-10 PT", "4. Tue 10/13 11-5 PT", "5. Mon 10/12 8-5 PT",
+        "1. Mon 10/12 8-5 PT", "2. Tue 10/13 8-10 PT", "3. Tue 10/13 11-5 PT", "4. Wed 10/14 8-12 PT", "5. Wed 10/14 1-5 PT",
     ];
 
     private static readonly string[] ROffers =
     [
-        "1. Wed 10/14  11:00–12:00 PT", "2. Wed 10/14  13:00–14:00 PT", "3. Tue 10/13  09:00–10:00 PT",
-        "4. Tue 10/13  11:00–12:00 PT", "5. Mon 10/12  08:00–09:00 PT",
+        "1. Mon 10/12  08:00–09:00 PT", "2. Mon 10/12  16:00–17:00 PT", "3. Tue 10/13  08:00–09:00 PT",
+        "4. Tue 10/13  16:00–17:00 PT", "5. Wed 10/14  08:00–09:00 PT",
     ];
-
     private static TimeZoneInfo Berlin() => TestZones.Berlin();
 
     [Fact]
@@ -497,9 +497,9 @@ public class FreeTimeFinderTests
         var (f, _) = Make(RMap(), L(12, 7));
         var r = await Run(f, RReq());
         Assert.Equal(RLabels, r.Suggestions.Select(s => s.Label));
-        Assert.Equal(["busy", "busy", "tentative", "tentative", "none"], r.Suggestions.Select(s => s.Adjacent));
+        Assert.Equal(["day_edge", "day_edge", "day_edge", "busy", "busy"], r.Suggestions.Select(s => s.Adjacent));
         Assert.Equal([1, 2, 3, 4, 5], r.Suggestions.Select(s => s.N));
-        Assert.Equal("2026-10-14T08:00:00-07:00", r.Suggestions[0].Start);
+        Assert.Equal("2026-10-12T08:00:00-07:00", r.Suggestions[0].Start);
         Assert.Equal(string.Join("\n", RLabels), r.Text);
     }
 
@@ -508,7 +508,7 @@ public class FreeTimeFinderTests
     {
         var (f, _) = Make(RMap(), L(12, 7));
         var r = await Run(f, RReq() with { MaxSuggestions = 2 });
-        Assert.Equal(["1. Wed 10/14 8-12 PT", "2. Wed 10/14 1-5 PT"], r.Suggestions.Select(s => s.Label));
+        Assert.Equal(["1. Mon 10/12 8-5 PT", "2. Tue 10/13 8-10 PT"], r.Suggestions.Select(s => s.Label));
     }
 
     [Fact]
@@ -516,9 +516,9 @@ public class FreeTimeFinderTests
     {
         var (f, _) = Make(RMap(), L(12, 7));
         var r = await Run(f, RReq(), MakeSettings(s => s.TentativeIsBusy = false));
-        Assert.Equal(["1. Wed 10/14 8-12 PT", "2. Wed 10/14 1-5 PT", "3. Mon 10/12 8-5 PT", "4. Tue 10/13 8-5 PT"],
+        Assert.Equal(["1. Mon 10/12 8-5 PT", "2. Tue 10/13 8-5 PT", "3. Wed 10/14 8-12 PT", "4. Wed 10/14 1-5 PT"],
             r.Suggestions.Select(s => s.Label));
-        Assert.Equal(["busy", "busy", "none", "none"], r.Suggestions.Select(s => s.Adjacent));
+        Assert.Equal(["day_edge", "day_edge", "busy", "busy"], r.Suggestions.Select(s => s.Adjacent));
     }
 
     [Fact]
@@ -550,10 +550,10 @@ public class FreeTimeFinderTests
         var (f, _) = Make(RMap(), L(12, 7), cet: () => { cetCalls++; return null; });
         var r = await Run(f, RReq());
         Assert.Equal(ROffers, r.Offers.Select(o => o.Label));
-        Assert.Equal(["busy", "busy", "tentative", "tentative", "none"], r.Offers.Select(o => o.Adjacent));
+        Assert.Equal(["day_edge", "day_edge", "day_edge", "day_edge", "day_edge"], r.Offers.Select(o => o.Adjacent));
         Assert.All(r.Offers, o => Assert.Equal("main", o.List));
-        Assert.Equal("2026-10-14T11:00:00-07:00", r.Offers[0].Start);
-        Assert.Equal("2026-10-14T12:00:00-07:00", r.Offers[0].End);
+        Assert.Equal("2026-10-12T08:00:00-07:00", r.Offers[0].Start);
+        Assert.Equal("2026-10-12T09:00:00-07:00", r.Offers[0].End);
         Assert.Equal(string.Join("\n", ROffers), r.OfferText);
         Assert.Equal(0, cetCalls);
     }
@@ -568,12 +568,12 @@ public class FreeTimeFinderTests
             "1. Mon 10/12  08:00–09:00 PT  (17:00–18:00 CET)",
             "2. Tue 10/13  08:00–09:00 PT  (17:00–18:00 CET)",
             "3. Wed 10/14  08:00–09:00 PT  (17:00–18:00 CET)",
-            "4. Wed 10/14  11:00–12:00 PT  (20:00–21:00 CET)",
-            "5. Wed 10/14  13:00–14:00 PT  (22:00–23:00 CET)",
+            "4. Mon 10/12  16:00–17:00 PT  (Tue 01:00–02:00 CET)",
+            "5. Tue 10/13  16:00–17:00 PT  (Wed 01:00–02:00 CET)",
         ];
         Assert.Equal(labels, r.Offers.Select(o => o.Label));
         Assert.Equal(["main", "main", "main", "outside_hours", "outside_hours"], r.Offers.Select(o => o.List));
-        Assert.Equal(["none", "none", "none", "busy", "busy"], r.Offers.Select(o => o.Adjacent));
+        Assert.Equal(["day_edge", "day_edge", "day_edge", "day_edge", "day_edge"], r.Offers.Select(o => o.Adjacent));
         Assert.Equal(string.Join("\n", labels[..3]) + "\n\nOutside European office hours:\n" + string.Join("\n", labels[3..]), r.OfferText);
         Assert.Equal(RLabels, r.Suggestions.Select(s => s.Label));
     }
@@ -625,10 +625,10 @@ public class FreeTimeFinderTests
         Assert.All(r.Offers, o =>
             Assert.Equal(TimeSpan.FromMinutes(30),
                 DateTimeOffset.Parse(o.End, CultureInfo.InvariantCulture) - DateTimeOffset.Parse(o.Start, CultureInfo.InvariantCulture)));
-        Assert.Contains("Wed 10/14  11:30–12:00", r.Offers[0].Label);
-        Assert.Contains("Wed 10/14  13:00–13:30", r.Offers[1].Label);
-        Assert.Contains("Tue 10/13  09:30–10:00", r.Offers[2].Label);
-        Assert.Equal(["busy", "busy", "tentative"], r.Offers.Select(o => o.Adjacent));
+        Assert.Contains("Mon 10/12  08:00–08:30", r.Offers[0].Label);
+        Assert.Contains("Mon 10/12  16:30–17:00", r.Offers[1].Label);
+        Assert.Contains("Tue 10/13  08:00–08:30", r.Offers[2].Label);
+        Assert.Equal(["day_edge", "day_edge", "day_edge"], r.Offers.Select(o => o.Adjacent));
     }
 
     [Fact]
@@ -648,5 +648,217 @@ public class FreeTimeFinderTests
         var r = await Run(f, RReq() with { Recipients = "A <a@x.org>; Me <ME@x.org>" });
         Assert.Single(src.Calls, c => string.Equals(c.Email, "me@x.org", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(RLabels, r.Suggestions.Select(s => s.Label));
+    }
+
+    // ---- M21.5: recipient zones, time_zones, day cap, day edge ----
+
+    private sealed class CountingOffsets : IDateOffsetSource
+    {
+        public int Calls { get; private set; }
+
+        public Task<IReadOnlyList<int?>> ReadDateOffsetsAsync(IReadOnlyList<ZoneSampleItem> items, WorkPriority priority,
+            CancellationToken ct)
+        {
+            Calls++;
+            IReadOnlyList<int?> r = items.Select(_ => (int?)null).ToList();
+            return Task.FromResult(r);
+        }
+    }
+
+    private static FreeTimeFinder MakeZ(FakeSource src, ZoneDirectory? zones, Func<TimeZoneInfo?>? cet = null, ILogger? log = null) =>
+        new(src, new FixedTime(new DateTimeOffset(Utc(L(12, 7)).UtcDateTime, TimeSpan.Zero)), Tz, cet, log, zones);
+
+    private static ZoneDirectory NoIndexZones() => new(() => null, null);
+
+    // Everyone free for three days; the owner is me@x.org.
+    private static Dictionary<string, string?> FreeMap(params string[] emails)
+    {
+        var m = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["me@x.org"] = Fb(L(12, 0), 3, '0') };
+        foreach (var e in emails) m[e] = Fb(L(12, 0), 3, '0');
+        return m;
+    }
+
+    private static FreeTimeRequest ZReq(string recipients, int max = 5) =>
+        new(recipients, IncludeMe: true, DaysAhead: 3, MaxSuggestions: max);
+
+    [Fact]
+    public void ParseTimeZones_valid_and_dedupe()
+    {
+        Assert.Equal(["America/New_York", "Europe/Berlin"], FreeTimeFinder.ParseTimeZones("ET, CET"));
+        Assert.Single(FreeTimeFinder.ParseTimeZones("ET;ET"));
+        Assert.Empty(FreeTimeFinder.ParseTimeZones(" , "));
+        Assert.Empty(FreeTimeFinder.ParseTimeZones(null));
+    }
+
+    [Fact]
+    public void ParseTimeZones_errors()
+    {
+        var many = Assert.Throws<McpException>(() => FreeTimeFinder.ParseTimeZones("ET,CET,JST,IST"));
+        Assert.Equal("time_zones takes at most 3 time zones.", many.Message);
+
+        var bad = Assert.Throws<McpException>(() => FreeTimeFinder.ParseTimeZones("ET,Mars"));
+        Assert.Equal("Unknown time zone \"Mars\". Use an IANA name such as America/New_York or Asia/Tokyo, a short name such as PT, ET, CET, UK, IST or JST, or an offset such as UTC+5:30.", bad.Message);
+
+        var junk = new string('x', 150);
+        var cut = Assert.Throws<McpException>(() => FreeTimeFinder.ParseTimeZones(junk));
+        Assert.Contains("\"" + new string('x', 100) + "\"", cut.Message);
+        Assert.DoesNotContain(new string('x', 101), cut.Message);
+    }
+
+    [Fact]
+    public async Task Unknown_time_zones_throws_before_any_source_call()
+    {
+        var src = new FakeSource(FreeMap());
+        var f = MakeZ(src, NoIndexZones());
+        await Assert.ThrowsAsync<McpException>(() => Run(f, ZReq("A <a@x.org>") with { TimeZones = "Mars" }));
+        Assert.Empty(src.Calls);
+        Assert.Equal(0, src.UserCalls);
+    }
+
+    [Fact]
+    public async Task External_recipient_zone_cap_and_label()
+    {
+        var src = new FakeSource(FreeMap("anna@acme.de"));
+        var f = MakeZ(src, NoIndexZones(), Berlin);
+        var r = await Run(f, ZReq("Anna <anna@acme.de>"));
+        Assert.Equal([new FreeTimeRecipientZone("anna@acme.de", "Europe/Berlin", "CET", "tld")], r.RecipientZones);
+        Assert.Contains("CET", r.OfferText);
+        Assert.Equal(1, src.UserCalls);
+        var perDay = r.Offers.GroupBy(o => o.Start[..10]).Select(g => g.Count());
+        Assert.All(perDay, n => Assert.True(n <= 3));
+        Assert.True(r.Offers.Select(o => o.Start[..10]).Distinct().Count() >= 2);
+    }
+
+    [Fact]
+    public async Task Unknown_own_address_means_nobody_is_external()
+    {
+        var src = new FakeSource(FreeMap("anna@acme.de")) { UserEmail = "" };
+        var f = MakeZ(src, NoIndexZones(), Berlin);
+        var r = await Run(f, ZReq("Anna <anna@acme.de>"));
+        Assert.Empty(r.RecipientZones);
+        Assert.DoesNotContain("CET", r.OfferText);
+        Assert.Equal(5, r.Offers.Count);
+    }
+
+    [Fact]
+    public async Task Internal_recipient_has_no_zones_and_no_cap()
+    {
+        var src = new FakeSource(FreeMap("bob@x.org"));
+        var f = MakeZ(src, NoIndexZones(), Berlin);
+        var r = await Run(f, ZReq("Bob <bob@x.org>"));
+        Assert.Empty(r.RecipientZones);
+        Assert.DoesNotContain("CET", r.OfferText);
+        Assert.Equal(5, r.Offers.Count);
+    }
+
+    [Fact]
+    public async Task OfferCet_internal_recipient_and_missing_zone()
+    {
+        var src = new FakeSource(FreeMap("bob@x.org"));
+        var f = MakeZ(src, NoIndexZones(), Berlin);
+        var r = await Run(f, ZReq("Bob <bob@x.org>") with { OfferCet = true });
+        Assert.Contains("CET", r.OfferText);
+        Assert.Empty(r.RecipientZones);
+
+        var log = new CapturingLogger();
+        var f2 = MakeZ(new FakeSource(FreeMap("bob@x.org")), NoIndexZones(), () => null, log);
+        var r2 = await Run(f2, ZReq("Bob <bob@x.org>") with { OfferCet = true });
+        Assert.DoesNotContain("CET", r2.OfferText);
+        await Run(f2, ZReq("Bob <bob@x.org>") with { OfferCet = true });
+        Assert.Single(log.Entries);
+    }
+
+    [Fact]
+    public async Task Forced_time_zone_without_external_has_no_cap()
+    {
+        var src = new FakeSource(FreeMap());
+        var f = MakeZ(src, NoIndexZones());
+        var r = await Run(f, new FreeTimeRequest("", IncludeMe: true, DaysAhead: 3, TimeZones: "JST"));
+        Assert.Contains("JST", r.OfferText);
+        Assert.Empty(r.RecipientZones);
+        Assert.Equal(5, r.Offers.Count);
+        Assert.Equal(1, src.UserCalls);
+    }
+
+    [Fact]
+    public async Task Shared_mailbox_uses_user_for_external_rule()
+    {
+        var map = FreeMap("anna@acme.de", "help@x.org");
+        var src = new FakeSource(map);
+        var f = MakeZ(src, NoIndexZones());
+        var r = await Run(f, ZReq("Anna <anna@acme.de>; H <h@help.org>") with { Mailbox = "help@x.org" }, WithShared());
+        Assert.Equal(1, src.UserCalls);
+        Assert.Equal(["anna@acme.de", "h@help.org"], r.RecipientZones.Select(z => z.Email));
+    }
+
+    [Fact]
+    public async Task Shared_mailbox_address_recipient_is_internal()
+    {
+        var src = new FakeSource(FreeMap("help@x.org"));
+        var f = MakeZ(src, NoIndexZones());
+        var r = await Run(f, ZReq("H <help@x.org>") with { Mailbox = "help@x.org" }, WithShared());
+        Assert.Equal(1, src.UserCalls);
+        Assert.Empty(r.RecipientZones);
+    }
+
+    [Fact]
+    public async Task IncludeMe_false_with_recipients_still_asks_user_once()
+    {
+        var src = new FakeSource(FreeMap("anna@acme.de"));
+        var f = MakeZ(src, NoIndexZones());
+        var r = await Run(f, new FreeTimeRequest("Anna <anna@acme.de>", IncludeMe: false, DaysAhead: 3));
+        Assert.Equal(1, src.UserCalls);
+        Assert.All(r.Offers, o => Assert.Equal("none", o.Adjacent));
+        Assert.Single(r.RecipientZones);
+    }
+
+    [Fact]
+    public async Task Block_at_work_start_is_day_edge()
+    {
+        var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["me@x.org"] = Fb(L(12, 0), 3, '2', (L(13, 12), L(13, 13))),
+        };
+        var f = MakeZ(new FakeSource(map), null);
+        var r = await Run(f, new FreeTimeRequest("", IncludeMe: true, DaysAhead: 1));
+        Assert.Equal("day_edge", r.Suggestions[0].Adjacent);
+        Assert.StartsWith("2026-10-12T08:00", r.Suggestions[0].Start);
+        Assert.Equal("day_edge", r.Offers[0].Adjacent);
+
+        var r2 = await Run(f, new FreeTimeRequest("", IncludeMe: true, DaysAhead: 1, EarliestHour: 9, LatestHour: 17));
+        Assert.All(r2.Suggestions, s => Assert.DoesNotContain("T08:", s.Start));
+        Assert.Equal("day_edge", r2.Suggestions[0].Adjacent);
+        Assert.StartsWith("2026-10-12T09:00", r2.Suggestions[0].Start);
+    }
+
+    [Fact]
+    public async Task No_block_resolves_nothing()
+    {
+        var offsets = new CountingOffsets();
+        var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["me@x.org"] = Fb(L(12, 0), 1, '2', (L(12, 0), L(12, 23))),
+            ["anna@acme.de"] = Fb(L(12, 0), 1, '0'),
+        };
+        var f = MakeZ(new FakeSource(map), new ZoneDirectory(() => null, offsets));
+        var r = await Run(f, new FreeTimeRequest("Anna <anna@acme.de>", IncludeMe: true, DaysAhead: 1));
+        Assert.Empty(r.Offers);
+        Assert.Empty(r.RecipientZones);
+        Assert.Equal(0, offsets.Calls);
+    }
+
+    [Fact]
+    public async Task RecipientZones_json_keys_and_nulls()
+    {
+        var src = new FakeSource(FreeMap("anna@acme.de", "x@nowhere.zzzz"));
+        var f = MakeZ(src, NoIndexZones());
+        var r = await Run(f, ZReq("A <anna@acme.de>; X <x@nowhere.zzzz>"));
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(r));
+        var zs = doc.RootElement.GetProperty("recipient_zones");
+        Assert.Equal(["email", "zone", "label", "source"], zs[0].EnumerateObject().Select(p => p.Name));
+        Assert.Equal(2, zs.GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, zs[1].GetProperty("zone").ValueKind);
+        Assert.Equal(JsonValueKind.Null, zs[1].GetProperty("label").ValueKind);
+        Assert.Equal("none", zs[1].GetProperty("source").GetString());
     }
 }

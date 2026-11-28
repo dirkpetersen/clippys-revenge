@@ -464,19 +464,34 @@ when it doesn't say. Working hours, business days and whether tentative counts a
 busy come from [Settings, Scheduling](settings.md#scheduling).
 
 **Ranking.** The options are ranked by your calendar: times right before or after
-one of your meetings first (within 15 minutes, on the same day), then times next to
-a tentative meeting, then the rest, each group in date order. Free/busy can't tell a
-meeting from other busy time such as a focus block, so "next to a meeting" means
-"next to busy time". Within each free block, options start in 30-minute steps (plus one that ends exactly
+one of your meetings, or at the start or end of your working day, first (within 15
+minutes of a meeting, on the same day), then times next to a tentative meeting, then
+the rest, each group in date order. Free/busy can't tell a meeting from other busy
+time such as a focus block, so "next to a meeting" means "next to busy time". Within each free block, options start in 30-minute steps (plus one that ends exactly
 when the block ends), and they never overlap each other. At most **Number of times to offer** options are shown, both lists together.
 
-**Senders in Europe.** For a sender who looks European, each option also shows the
-time in Central European time, always written **CET**, also in summer, when the
-actual offset is CEST. Options between 08:00 and 18:00 CET come first. If there
-aren't enough, the others follow in a second list headed
-`Outside European office hours:`. When the email is in another language, the model
-translates that heading. If you are in the CET zone yourself, or Windows has no
-Central European time zone, the CET part and the second list are left out.
+**People outside your organization.** When the sender, or anyone else on a
+reply to all, is outside your organization, the options are spread over at least two
+days when your calendar allows, with at most half of them (rounded up) on any one
+day. Each option also shows the time in their time zones, up to 3, which Clippy
+works out itself without any online lookup, mostly from the time zone offset in the
+`Date` header of mail you received from their domain. Options that are between 08:00
+and 18:00 in every shown zone come first; the others follow in a second list, headed
+`Outside European office hours:` when all the shown zones are in Europe and
+`Outside office hours in some time zones:` otherwise. When the email is in another
+language, the model translates the heading that applies. How the zones are found,
+what is stored, the labels and the limits are explained on
+[Calendar and meetings](calendar.md#time-zones-of-people-outside-your-organization).
+To fix a wrong zone, ask Claude Code to call
+[`set_domain_time_zone`](tools.md#set_domain_time_zone) for that domain. Resolving
+the zones reads the `Date` headers of at most 12 emails per draft and never any
+email's text beyond that offset.
+
+**Senders in Europe.** When Clippy found no zone for the sender (always the case for
+a sender inside your organization), a sender who looks European gets the time in Central
+European time, always written **CET**, also in summer, when the actual offset is CEST.
+The office-hours rule and the second list work as above. If you are in the CET zone
+yourself, or Windows has no Central European time zone, the CET part is left out.
 
 Whether a sender is in Europe is guessed from two things: the time-zone offset in
 the email's `Date` header, and the country at the end of the sender's address (for
@@ -498,7 +513,7 @@ This is a guess and can be wrong:
 - `by`, `ru`, `tr`, `ge`, `am`, `az` and `kz` addresses aren't counted as European.
 - A sender's mail program can write any offset.
 
-If the guess is wrong, delete the CET part and the second list by hand, or ask Claude
+If the guess is wrong, delete the CET part by hand, or ask Claude
 Code for times yourself (see [the skill](#the-meeting-times-section-of-the-skill)).
 
 **When Clippy can't offer times.** The draft is still created, with a highlighted
@@ -1052,12 +1067,17 @@ toward the daily limit. In Settings you also have **View** (read-only), **Regene
 ### The meeting-times section of the skill
 
 The end of `SKILL.md` always has a section, **Offering meeting times**, written by
-Clippy between the markers `<!-- clippy:meeting-times v2 -->` and
+Clippy between the markers `<!-- clippy:meeting-times v3 -->` and
 `<!-- /clippy:meeting-times -->`. It teaches your **interactive** Claude Code
 sessions the same habit: to get times from [`find_free_times`](tools.md#find_free_times)
 instead of making them up, to paste its `offer_text` unchanged, one option per line,
-and to set `offer_cet` when writing to someone in Europe. It also says to leave the
-options in the ranked order and to say that you will suggest times if none are found.
+to pass `time_zones` when the email says where someone is and `recipient_zones` has
+no zone or a different one, and to set `offer_cet` for someone in Europe whose zone
+Clippy doesn't know. It also says to leave the options in the ranked order, to expect
+them spread over two days for people outside your organization, to translate the
+second list's heading, to call
+[`set_domain_time_zone`](tools.md#set_domain_time_zone) when you say a zone is wrong,
+and to say that you will suggest times if none are found.
 When you pick one of the offered times (for example "make the invite for option 2"),
 the session is to call [`create_meeting_draft`](tools.md#create_meeting_draft) with
 `reply_to_id` set to the email that asked for the meeting, and never to create an
@@ -1065,7 +1085,7 @@ invite unless you ask. A short paragraph on how **you** usually
 introduce meeting options is taken from your own sent mail.
 
 - A **new or regenerated** skill always gets the section.
-- A skill with no section, or with an older version of it (`v1`), gets the current
+- A skill with no section, or with an older version of it (`v1` or `v2`), gets the current
   section automatically, once, when Clippy starts, with no Claude call, as long as
   **you haven't edited the file**. The Activity window then shows `writing style: added
   how to offer meeting times`.

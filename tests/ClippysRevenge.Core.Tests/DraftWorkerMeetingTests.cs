@@ -11,7 +11,7 @@ public class DraftWorkerMeetingTests
     private static string H(string x) => DraftHtml.HighlightOpen + x + DraftHtml.HighlightClose;
 
     private const string MBlock =
-        "1. Mon 11/16&nbsp; 09:00–10:00 PT<br>2. Mon 11/16&nbsp; 11:00–12:00 PT<br>3. Mon 11/16&nbsp; 08:00–09:00 PT";
+        "1. Mon 11/16&nbsp; 08:00–09:00 PT<br>2. Mon 11/16&nbsp; 09:00–10:00 PT<br>3. Tue 11/17&nbsp; 08:00–09:00 PT";
 
     private const string EuropeBlock =
         "1. Mon 11/16&nbsp; 08:00–09:00 PT&nbsp; (17:00–18:00 CET)<br>2. Tue 11/17&nbsp; 08:00–09:00 PT&nbsp; (17:00–18:00 CET)"
@@ -30,9 +30,9 @@ public class DraftWorkerMeetingTests
         return Ok(json);
     }
 
-    private static DraftHarness Make(int options = 3)
+    private static DraftHarness Make(int options = 3, ZoneDirectory? zones = null)
     {
-        var h = new DraftHarness();
+        var h = new DraftHarness(zones: zones);
         h.Settings.TimeZoneLabel = "PT";
         h.Ai.MeetingTimeOptions = options;
         return h;
@@ -271,9 +271,10 @@ public class DraftWorkerMeetingTests
 
     // ---------------------------------------------------------------- manual
 
-    private static DraftHarness MakeManual(string sender = "ann@contoso.example", int options = 3)
+    private static DraftHarness MakeManual(string sender = "ann@contoso.example", int options = 3,
+        ZoneDirectory? zones = null)
     {
-        var h = Make(options);
+        var h = Make(options, zones);
         h.Ai.Enabled = false;
         h.Mailbox.Selected = new SelectedEmail("E1", "S1");
         h.Mailbox.Live = new LiveEmail("", new IndexedEmail
@@ -333,6 +334,49 @@ public class DraftWorkerMeetingTests
         g.Mailbox.FactsThrow = new InvalidOperationException();
         g.Model.Enqueue(MeetingReply());
         await g.Worker.DraftSelectedAsync(Ct);
+        Assert.DoesNotContain("CET", Assert.Single(g.Writer.Plans).HtmlFragment);
+    }
+
+    private static ZoneDirectory CountryZones() => new(() => null, null);
+
+    [Fact]
+    public async Task Zones_external_de_sender_shows_cet_automatic()
+    {
+        using var h = Make(zones: CountryZones());
+        ScenarioM(h, "anna@firma.de");
+        h.Seed("C1", sender: "anna@firma.de");
+        h.Model.Enqueue(MeetingReply());
+        await Pass(h);
+        Assert.Contains("CET", Assert.Single(h.Writer.Plans).HtmlFragment);
+    }
+
+    [Fact]
+    public async Task Zones_external_de_sender_shows_cet_manual()
+    {
+        using var h = MakeManual("anna@firma.de", zones: CountryZones());
+        ScenarioM(h, "anna@firma.de");
+        h.Model.Enqueue(MeetingReply());
+        var r = await h.Worker.DraftSelectedAsync(Ct);
+        Assert.True(r.Drafted);
+        Assert.Contains("(17:00–18:00 CET)", Assert.Single(h.Writer.Plans).HtmlFragment);
+    }
+
+    [Fact]
+    public async Task Zones_null_keeps_cet_from_is_europe_only()
+    {
+        using var h = Make();
+        ScenarioM(h, "anna@firma.de");
+        h.Seed("C1", sender: "anna@firma.de");
+        h.Model.Enqueue(MeetingReply());
+        await Pass(h);
+        // .de sender: SenderRegion.IsEurope still gives CET via the TLD.
+        Assert.Contains("CET", Assert.Single(h.Writer.Plans).HtmlFragment);
+
+        using var g = Make();
+        ScenarioM(g);
+        g.Seed("C1");
+        g.Model.Enqueue(MeetingReply());
+        await Pass(g);
         Assert.DoesNotContain("CET", Assert.Single(g.Writer.Plans).HtmlFragment);
     }
 

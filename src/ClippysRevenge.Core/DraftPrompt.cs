@@ -129,7 +129,7 @@ public static class DraftPrompt
         "- If the sender proposes a specific time, don't accept or decline it. Write a placeholder like [[check whether Tue 3 pm works]] and still offer times with [[meeting_times]].\n" +
         "- meeting.duration_minutes: the length of the meeting in minutes when the email states one (15 to 480); otherwise leave it out.\n" +
         "- meeting.earliest_date and meeting.latest_date: when the email names a time frame, like \"next week\" or \"before the 20th\", its first and last day as yyyy-MM-dd, worked out from today in <context>; otherwise leave them out.\n" +
-        "- meeting.outside_hours_heading: the heading \"Outside European office hours:\" translated into the language of your reply.\n" +
+        "- meeting.outside_hours_heading: the heading \"Outside European office hours:\" translated into the language of your reply, and meeting.outside_hours_heading_other: the heading \"Outside office hours in some time zones:\" translated the same way.\n" +
         "- When the email doesn't ask for a meeting or your reply doesn't offer one, leave meeting out and don't write [[meeting_times]].";
 
     public const string ReasonNote =

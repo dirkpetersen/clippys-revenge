@@ -14,7 +14,7 @@ public class DraftMeetingTimesTests
     private static readonly string Body = "<p>Times:</p><p>" + H(Placeholder) + "</p><p>Best</p>";
 
     private const string MBlock =
-        "1. Mon 11/16&nbsp; 09:00–10:00 PT<br>2. Mon 11/16&nbsp; 11:00–12:00 PT<br>3. Mon 11/16&nbsp; 08:00–09:00 PT";
+        "1. Mon 11/16&nbsp; 08:00–09:00 PT<br>2. Mon 11/16&nbsp; 09:00–10:00 PT<br>3. Tue 11/17&nbsp; 08:00–09:00 PT";
 
     private static FakeFreeBusySource ScenarioM()
     {
@@ -346,7 +346,7 @@ public class DraftMeetingTimesTests
         var f = ScenarioM();
         var r = await Make(f).ApplyAsync(Req(Body, Ask(dur: 30), options: 2), WorkPriority.Background, Ct);
         Assert.Equal(2, r.Offered);
-        Assert.Contains("1. Mon 11/16&nbsp; 09:30–10:00 PT<br>2. Mon 11/16&nbsp; 11:00–11:30 PT", r.Html);
+        Assert.Contains("1. Mon 11/16&nbsp; 08:00–08:30 PT<br>2. Tue 11/17&nbsp; 08:00–08:30 PT", r.Html);
     }
 
     [Fact]
@@ -385,5 +385,213 @@ public class DraftMeetingTimesTests
     public async Task Request_null_throws()
     {
         await Assert.ThrowsAsync<ArgumentNullException>(() => Make(null).ApplyAsync(null!, WorkPriority.Background, Ct));
+    }
+
+    // ---------------------------------------------------------------- M21.6 zones
+
+    private sealed class RecordingOffsets : IDateOffsetSource
+    {
+        public int Calls { get; private set; }
+        public Exception? Throw { get; set; }
+
+        public Task<IReadOnlyList<int?>> ReadDateOffsetsAsync(IReadOnlyList<ZoneSampleItem> items, WorkPriority priority,
+            CancellationToken ct)
+        {
+            Calls++;
+            if (Throw is not null) throw Throw;
+            IReadOnlyList<int?> r = items.Select(_ => (int?)null).ToList();
+            return Task.FromResult(r);
+        }
+    }
+
+    private static ZoneDirectory CountryOnly(IDateOffsetSource? src = null) => new(() => null, src);
+
+    private static DraftMeetingTimes MakeZ(IFreeBusySource? src, ZoneDirectory? zones, Func<TimeZoneInfo?>? cet = null) =>
+        new(src, DraftHarness.Zone, cet ?? TestZones.Berlin, zones);
+
+    private static FakeFreeBusySource AllFree(string own, params string[] others)
+    {
+        var f = new FakeFreeBusySource();
+        f.Free([own, .. others]);
+        return f;
+    }
+
+    private static int Day1Lines(string html) => System.Text.RegularExpressions.Regex.Matches(html, @"\d\. Mon 11/16").Count;
+
+    private static MeetingTimesRequest ZReq(string own, string sender, bool europe, MeetingAsk? ask = null,
+        string? to = null, bool replyAll = false, int options = 5) =>
+        new(Body, ask, own, "", sender, to, null, replyAll, europe, DraftHarness.Now, Cfg(options));
+
+    [Fact]
+    public async Task External_de_sender_gets_cet_and_day_cap()
+    {
+        var f = AllFree("me@contoso.com", "anna@acme.de");
+        var r = await MakeZ(f, CountryOnly()).ApplyAsync(ZReq("me@contoso.com", "anna@acme.de", false),
+            WorkPriority.Background, Ct);
+        Assert.Equal(MeetingTimesOutcome.Offered, r.Outcome);
+        Assert.Contains("CET", r.Html);
+        Assert.False(r.CetMissing);
+        Assert.InRange(Day1Lines(r.Html), 1, 3);
+    }
+
+    [Fact]
+    public async Task External_sender_without_zone_europe_uses_cet_fallback()
+    {
+        var f = AllFree("me@contoso.com", "bob@acme.com");
+        var r = await MakeZ(f, CountryOnly()).ApplyAsync(ZReq("me@contoso.com", "bob@acme.com", true),
+            WorkPriority.Background, Ct);
+        Assert.Contains("CET", r.Html);
+        Assert.InRange(Day1Lines(r.Html), 1, 3);
+
+        var g = AllFree("me@contoso.com", "bob@acme.com");
+        var r2 = await MakeZ(g, CountryOnly()).ApplyAsync(ZReq("me@contoso.com", "bob@acme.com", false),
+            WorkPriority.Background, Ct);
+        Assert.DoesNotContain("CET", r2.Html);
+        Assert.DoesNotContain("(", r2.Html);
+        Assert.InRange(Day1Lines(r2.Html), 1, 3);
+    }
+
+    [Fact]
+    public async Task Internal_european_sender_keeps_cet_without_cap_and_without_lookup()
+    {
+        var offsets = new RecordingOffsets();
+        var f = AllFree("me@contoso.de", "bob@contoso.de");
+        var r = await MakeZ(f, CountryOnly(offsets)).ApplyAsync(ZReq("me@contoso.de", "bob@contoso.de", true),
+            WorkPriority.Background, Ct);
+        Assert.Contains("CET", r.Html);
+        Assert.Equal(0, offsets.Calls);
+
+        var g = AllFree("me@contoso.de", "bob@contoso.de");
+        var pre = await MakeZ(g, null).ApplyAsync(ZReq("me@contoso.de", "bob@contoso.de", true), WorkPriority.Background, Ct);
+        Assert.Equal(pre.Html, r.Html);
+    }
+
+    [Fact]
+    public async Task External_cc_in_tokyo_shows_jst()
+    {
+        var f = AllFree("me@contoso.com", "bob@contoso.com", "kenji@firma.co.jp");
+        var r = await MakeZ(f, CountryOnly()).ApplyAsync(
+            ZReq("me@contoso.com", "bob@contoso.com", false, to: "kenji@firma.co.jp", replyAll: true),
+            WorkPriority.Background, Ct);
+        Assert.Contains("JST", r.Html);
+        Assert.DoesNotContain("CET", r.Html);
+    }
+
+    [Fact]
+    public async Task Sender_with_user_zone_gets_no_cet()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "clippy-dmt-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var ix = new EmailIndex(Path.Combine(dir, "index.db"));
+            var zones = new ZoneDirectory(() => ix, null);
+            Assert.True(zones.SetUserZone("acme.com", "America/New_York"));
+            var f = AllFree("me@contoso.com", "bob@acme.com");
+            var r = await MakeZ(f, zones).ApplyAsync(ZReq("me@contoso.com", "bob@acme.com", true),
+                WorkPriority.Background, Ct);
+            Assert.Contains("ET)", r.Html);
+            Assert.DoesNotContain("CET", r.Html);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Cet_zone_missing_sets_flag_and_adds_no_part()
+    {
+        var f = AllFree("me@contoso.com", "bob@acme.com");
+        var r = await MakeZ(f, CountryOnly(), () => null).ApplyAsync(ZReq("me@contoso.com", "bob@acme.com", true),
+            WorkPriority.Background, Ct);
+        Assert.True(r.CetMissing);
+        Assert.DoesNotContain("CET", r.Html);
+        Assert.Equal(MeetingTimesOutcome.Offered, r.Outcome);
+    }
+
+    [Fact]
+    public async Task Second_heading_is_used_for_non_european_zones()
+    {
+        var f = AllFree("me@contoso.com", "kenji@firma.co.jp");
+        // Only Monday 11/16 keeps its Tokyo-friendly 15:00-17:00 PT; every other day has it blocked.
+        f.Calendars["me@contoso.com"] = new[] { 17, 18, 19, 20, 23 }
+            .Select(d => (new DateTime(2026, 11, d, 15, 0, 0), new DateTime(2026, 11, d, 17, 0, 0), '2')).ToList();
+        var ask = Ask(heading: "Ausserhalb der europäischen Bürozeiten") with
+        {
+            OutsideHoursHeadingOther = "Ausserhalb der Bürozeiten in manchen Zeitzonen",
+        };
+        var r = await MakeZ(f, CountryOnly()).ApplyAsync(ZReq("me@contoso.com", "kenji@firma.co.jp", false, ask, options: 10),
+            WorkPriority.Background, Ct);
+        Assert.Contains("Ausserhalb der Bürozeiten in manchen Zeitzonen:", r.Html);
+        Assert.DoesNotContain("europäischen", r.Html);
+
+        var g = AllFree("me@contoso.com", "anna@acme.de");
+        var r2 = await MakeZ(g, CountryOnly()).ApplyAsync(ZReq("me@contoso.com", "anna@acme.de", false, ask, options: 10),
+            WorkPriority.Background, Ct);
+        Assert.Contains("Ausserhalb der europäischen Bürozeiten:", r2.Html);
+        Assert.DoesNotContain("manchen Zeitzonen", r2.Html);
+    }
+
+    [Fact]
+    public async Task Work_hours_edge_ranks_first_with_custom_hours()
+    {
+        var f = AllFree("me@contoso.com", "bob@contoso.com");
+        var req = ZReq("me@contoso.com", "bob@contoso.com", false, options: 1);
+        req.Settings.WorkStartHour = 9;
+        req.Settings.WorkEndHour = 18;
+        var r = await MakeZ(f, null).ApplyAsync(req, WorkPriority.Background, Ct);
+        Assert.Contains("1. Mon 11/16&nbsp; 09:00", r.Html);
+    }
+
+    [Fact]
+    public async Task No_zone_lookup_when_calendar_unknown_or_no_free_block()
+    {
+        var offsets = new RecordingOffsets();
+        var f = new FakeFreeBusySource();
+        f.Free("anna@acme.de");
+        var r = await MakeZ(f, CountryOnly(offsets)).ApplyAsync(ZReq("me@contoso.com", "anna@acme.de", false),
+            WorkPriority.Background, Ct);
+        Assert.Equal(MeetingTimesOutcome.CalendarUnreadable, r.Outcome);
+
+        var g = new FakeFreeBusySource();
+        g.Calendars["me@contoso.com"] = [(new DateTime(2026, 11, 14), new DateTime(2026, 11, 24), '2')];
+        g.Free("anna@acme.de");
+        var r2 = await MakeZ(g, CountryOnly(offsets)).ApplyAsync(ZReq("me@contoso.com", "anna@acme.de", false),
+            WorkPriority.Background, Ct);
+        Assert.Equal(MeetingTimesOutcome.NoFreeTime, r2.Outcome);
+        Assert.Equal(0, offsets.Calls);
+    }
+
+    [Fact]
+    public async Task Outlook_unavailable_from_date_offsets_propagates()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "clippy-dmt-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var ix = new EmailIndex(Path.Combine(dir, "index.db"));
+            ix.UpsertBatch(Enumerable.Range(0, 5).Select(i => new IndexedEmail
+            {
+                EntryId = "id" + i, Folder = "Inbox", Subject = "s", SenderEmail = $"p{i}@acme.com",
+                EventTime = DraftHarness.Now.AddDays(-i - 1), Attachments = [],
+            }).ToList());
+            var offsets = new RecordingOffsets { Throw = new OutlookUnavailableException() };
+            var f = AllFree("me@contoso.com", "bob@acme.com");
+            var m = MakeZ(f, new ZoneDirectory(() => ix, offsets));
+            await Assert.ThrowsAsync<OutlookUnavailableException>(() => m.ApplyAsync(
+                ZReq("me@contoso.com", "bob@acme.com", false), WorkPriority.Background, Ct));
+            Assert.Equal(1, offsets.Calls);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 }

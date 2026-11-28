@@ -87,7 +87,31 @@ is off by default and asks for your consent first.
 Yes, when an email asks for a meeting and **Offer meeting times when an email asks
 for a meeting** is on (the default). Clippy picks the times from your calendar itself,
 the model never sees them, and each option is its own line that you can delete. For
-senders in Europe it adds the time in CET. See [Meeting times](ai-drafts.md#meeting-times).
+people outside your organization it adds their time zones and spreads the options over
+at least two days. See [Meeting times](ai-drafts.md#meeting-times).
+
+## Why does Clippy show UTC+8 (or another offset) instead of a name?
+
+Clippy has a short name only for zones with an unambiguous one (`PT`, `ET`, `CET`,
+`JST`, and so on). For the others it shows the offset, such as `UTC+8` for China or
+`UTC+5:30`. `CST` and `IST` mean different things in different countries, so China is
+`UTC+8` and Israel has no short name. See
+[Time zones of people outside your organization](calendar.md#time-zones-of-people-outside-your-organization).
+
+## How does Clippy know someone's time zone? Does it look it up online?
+
+No online lookup is made. Clippy uses a zone you set, the time zone offset in the `Date`
+header of mail you received from the person's domain (only the offset is stored, never
+the header), or the country in the address (such as `.de` or `.jp`). Details and limits
+are in [Where the zones come from](calendar.md#where-the-zones-come-from).
+
+## How do I fix a wrong time zone for someone?
+
+Tell Claude Code, for example "Clippy has the wrong time zone for example.org, it's
+Tokyo". Claude calls [`set_domain_time_zone`](tools.md#set_domain_time_zone) and Clippy
+uses that zone for everyone at that domain from then on. For one request only, ask for
+`time_zones`, such as "ET". Clippy can't give a zone to a mail provider such as
+`gmail.com`, so use `time_zones` there. **Rebuild index…** forgets the zones you set.
 
 ## Why does a meeting time say CET in summer?
 
@@ -96,10 +120,11 @@ time. The time itself uses the real offset (+02:00 in summer), so the number is 
 
 ## Why did a draft come out without a CET time for a sender in Europe?
 
-Clippy guesses where the sender is from the `Date` header and the address ending, and
-can miss, for example for a `.com` address in winter UK time. See
-[Senders in Europe](ai-drafts.md#meeting-times). You can add or delete the CET part
-by hand.
+For a sender outside your organization, Clippy first looks for a zone as described
+above, and the CET guess is used only when it finds none. The guess comes from the
+`Date` header and the address ending, and can miss, for example for a `.com` address
+in winter UK time. See [Senders in Europe](ai-drafts.md#meeting-times). You can add or
+delete the CET part by hand, or have Claude call `set_domain_time_zone` for the domain.
 
 ## An email got no draft and the Activity window says "low confidence". What now?
 
