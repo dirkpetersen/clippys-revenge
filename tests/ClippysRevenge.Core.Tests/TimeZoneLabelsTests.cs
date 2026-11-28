@@ -1,4 +1,4 @@
-namespace ClippysRevenge.Core.Tests;
+﻿namespace ClippysRevenge.Core.Tests;
 
 public class TimeZoneLabelsTests
 {
@@ -110,4 +110,14 @@ public class TimeZoneLabelsTests
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
         Assert.Equal(expected, TimeZoneLabels.For(TimeZoneInfo.FindSystemTimeZoneById(id)));
     }
+
+    [Theory]
+    [InlineData(0, 0, "UTC")]
+    [InlineData(8, 0, "UTC+8")]
+    [InlineData(5, 30, "UTC+5:30")]
+    [InlineData(-3, 0, "UTC-3")]
+    [InlineData(-9, -30, "UTC-9:30")]
+    [InlineData(12, 45, "UTC+12:45")]
+    public void OffsetLabelFormats(int h, int m, string expected) =>
+        Assert.Equal(expected, TimeZoneLabels.OffsetLabel(new TimeSpan(h, m, 0)));
 }

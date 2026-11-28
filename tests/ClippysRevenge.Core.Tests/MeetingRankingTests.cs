@@ -1,4 +1,4 @@
-namespace ClippysRevenge.Core.Tests;
+﻿namespace ClippysRevenge.Core.Tests;
 
 public class MeetingRankingTests
 {
@@ -93,5 +93,72 @@ public class MeetingRankingTests
         Assert.Equal("busy", MeetingRanking.Name(MeetingTier.Busy));
         Assert.Equal("tentative", MeetingRanking.Name(MeetingTier.Tentative));
         Assert.Equal("none", MeetingRanking.Name(MeetingTier.None));
+    }
+
+    private static OwnerCalendar Work(IEnumerable<TimeRange>? busy = null, IEnumerable<TimeRange>? tent = null) =>
+        Owner(busy ?? [], tent ?? []).WithWorkHours(8, 17);
+
+    [Fact]
+    public void DayEdgeStartAndEnd()
+    {
+        var o = Work();
+        Assert.Equal(MeetingTier.DayEdge, Tier(R(D(18, 8), D(18, 9)), o));
+        Assert.Equal(MeetingTier.DayEdge, Tier(R(D(18, 16), D(18, 17)), o));
+        Assert.Equal(MeetingTier.None, Tier(R(D(18, 10), D(18, 11)), o));
+    }
+
+    [Fact]
+    public void DayEdgeEndOfDayMidnight() =>
+        Assert.Equal(MeetingTier.DayEdge, Tier(R(D(18, 23), D(19, 0)), Owner([], []).WithWorkHours(8, 24)));
+
+    [Fact]
+    public void BusyBeatsDayEdge() =>
+        Assert.Equal(MeetingTier.Busy, Tier(R(D(18, 8), D(18, 9)), Work([R(D(18, 7), D(18, 8))])));
+
+    [Fact]
+    public void RankSameGroupByStart()
+    {
+        var o = Work([R(D(19, 9), D(19, 10))]);
+        var ranked = MeetingRanking.Rank([R(D(19, 10), D(19, 11)), R(D(18, 8), D(18, 9))], o);
+        Assert.Equal([MeetingTier.DayEdge, MeetingTier.Busy], ranked.Select(x => x.Tier).ToArray());
+        Assert.Equal(D(18, 8), ranked[0].Range.Start);
+    }
+
+    [Fact]
+    public void DayEdgeBeforeTentative()
+    {
+        var o = Work(tent: [R(D(18, 12), D(18, 13))]);
+        var ranked = MeetingRanking.Rank([R(D(18, 13), D(18, 14)), R(D(20, 8), D(20, 9))], o);
+        Assert.Equal([MeetingTier.DayEdge, MeetingTier.Tentative], ranked.Select(x => x.Tier).ToArray());
+    }
+
+    [Fact]
+    public void NoWorkHoursNoDayEdge() =>
+        Assert.Equal(MeetingTier.None, Tier(R(D(18, 8), D(18, 9)), Owner([], [])));
+
+    [Fact]
+    public void UnknownWithWorkHoursStaysNone()
+    {
+        var o = OwnerCalendar.Unknown.WithWorkHours(8, 17);
+        Assert.False(o.IsKnown);
+        Assert.Equal(MeetingTier.None, Tier(R(D(18, 8), D(18, 9)), o));
+    }
+
+    [Fact]
+    public void WorkHoursValidated()
+    {
+        var o = Owner([], []);
+        Assert.Throws<ArgumentOutOfRangeException>(() => o.WithWorkHours(9, 9));
+        Assert.Throws<ArgumentOutOfRangeException>(() => o.WithWorkHours(-1, 5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => o.WithWorkHours(8, 25));
+    }
+
+    [Fact]
+    public void DayEdgeNameAndGroups()
+    {
+        Assert.Equal("day_edge", MeetingRanking.Name(MeetingTier.DayEdge));
+        Assert.Equal([0, 0, 1, 2],
+            new[] { MeetingTier.Busy, MeetingTier.DayEdge, MeetingTier.Tentative, MeetingTier.None }
+                .Select(MeetingRanking.Group).ToArray());
     }
 }
