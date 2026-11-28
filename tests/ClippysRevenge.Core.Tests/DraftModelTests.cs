@@ -23,8 +23,13 @@ public class DraftModelTests
         Assert.Equal(["requested"], m.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal(JsonValueKind.False, m.GetProperty("additionalProperties").ValueKind);
         var mp = m.GetProperty("properties");
-        Assert.Equal(["requested", "duration_minutes", "earliest_date", "latest_date", "outside_hours_heading"],
+        Assert.Equal(["requested", "duration_minutes", "earliest_date", "latest_date", "outside_hours_heading", "outside_hours_heading_other"],
             mp.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(80, mp.GetProperty("outside_hours_heading_other").GetProperty("maxLength").GetInt32());
+        using var rv = JsonDocument.Parse(DraftModel.RevisitSchema);
+        Assert.Equal(["requested", "duration_minutes", "earliest_date", "latest_date", "outside_hours_heading", "outside_hours_heading_other"],
+            rv.RootElement.GetProperty("properties").GetProperty("meeting").GetProperty("properties")
+                .EnumerateObject().Select(p => p.Name));
         var dur = mp.GetProperty("duration_minutes");
         Assert.Equal("integer", dur.GetProperty("type").GetString());
         Assert.Equal(15, dur.GetProperty("minimum").GetInt32());
@@ -63,6 +68,15 @@ public class DraftModelTests
     public void Meeting_Full() =>
         Assert.Equal(new MeetingAsk(30, new DateOnly(2026, 11, 23), new DateOnly(2026, 11, 27), "Außerhalb der Bürozeiten in Europa:"),
             Ask("""{"requested":true,"duration_minutes":30,"earliest_date":"2026-11-23","latest_date":"2026-11-27","outside_hours_heading":"Außerhalb der Bürozeiten in Europa:"}"""));
+
+    [Fact]
+    public void Meeting_HeadingOther_string_is_parsed()
+    {
+        Assert.Equal("Anders", Ask("""{"requested":true,"outside_hours_heading_other":"Anders"}""")!.OutsideHoursHeadingOther);
+        Assert.Null(Ask("""{"requested":true}""")!.OutsideHoursHeadingOther);
+        Assert.Null(Ask("""{"requested":true,"outside_hours_heading_other":5}""")!.OutsideHoursHeadingOther);
+        Assert.Null(Ask("""{"requested":true,"outside_hours_heading_other":null}""")!.OutsideHoursHeadingOther);
+    }
 
     [Fact]
     public void Meeting_RequestedOnly() =>
