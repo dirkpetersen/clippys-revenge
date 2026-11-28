@@ -146,8 +146,47 @@ public static class DraftAttachmentPlan
         return OrgDomains.IsInternal(sender, identity?.OwnSmtp, string.IsNullOrEmpty(mailbox) ? null : mailbox);
     }
 
+<<<<<<< HEAD
     /// <summary>Well-known consumer mail domains (SPEC 26.3), kept in OrgDomains.</summary>
     public static IReadOnlyList<string> ConsumerMailDomains => OrgDomains.ConsumerMailDomains;
+=======
+    /// <summary>Well-known consumer mail domains (SPEC 26.3): never treated as the user's organization.</summary>
+    public static IReadOnlyList<string> ConsumerMailDomains => OrgDomains.ConsumerMailDomains;
+
+    /// <summary>SPEC 26.1 tier-2 test against subject and own text (whole-token, case-insensitive).</summary>
+    public static bool IsMentioned(string? subject, string ownText, string name)
+    {
+        var trimmed = (name ?? "").Trim();
+        var candidates = new List<string> { trimmed };
+        if (AttachmentText.Extension(trimmed).Length > 0)
+        {
+            var dot = trimmed.LastIndexOf('.');
+            if (dot > 0) candidates.Add(trimmed[..dot].Trim());
+        }
+
+        foreach (var c in candidates)
+        {
+            if (c.Length < MinMentionChars) continue;
+            if (ContainsToken(subject, c) || ContainsToken(ownText, c)) return true;
+        }
+        return false;
+    }
+
+    private static bool ContainsToken(string? haystack, string needle)
+    {
+        if (string.IsNullOrEmpty(haystack)) return false;
+        var from = 0;
+        while (from <= haystack.Length - needle.Length)
+        {
+            var i = haystack.IndexOf(needle, from, StringComparison.OrdinalIgnoreCase);
+            if (i < 0) return false;
+            var end = i + needle.Length;
+            var before = i == 0 || !char.IsLetterOrDigit(haystack[i - 1]);
+            var after = end >= haystack.Length || !char.IsLetterOrDigit(haystack[end]);
+            if (before && after) return true;
+            from = i + 1;
+        }
+>>>>>>> chain/m21-1
         return false;
     }
 }
