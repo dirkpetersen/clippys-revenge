@@ -188,6 +188,11 @@ internal static class Program
         }
 
         var freeBusy = new OutlookFreeBusySource(worker);
+        IDateOffsetSource? dateOffsets = mail is not null && indexes is not null
+            ? new OutlookDateOffsetSource(worker, mail, stores, loggerFactory.CreateLogger<OutlookDateOffsetSource>()) : null;
+        var zoneIndexes = indexes;
+        var zones = new ZoneDirectory(() => zoneIndexes?.For(MailboxIndexes.OwnMailbox), dateOffsets,
+            TimeProvider.System, loggerFactory.CreateLogger<ZoneDirectory>());
 
         // AI drafting (SPEC 19). Needs the index, so there is no worker when the index failed to open.
         // A failure here is not an index failure: AI stays off and the rest of the app runs.
@@ -239,7 +244,7 @@ internal static class Program
                 () => worker.State == OutlookConnectionState.Available, () => syncRef.IsPaused, TimeZoneInfo.Local,
                 Logger: loggerFactory.CreateLogger<DraftWorker>(), FreeBusy: freeBusy, Facts: facts,
                 MarkNoticeShown: new AiDraftingToggler(settings, store.Save, static () => { }).MarkNoticeShown,
-                Attachments: draftAttachments));
+                Attachments: draftAttachments, Zones: zones));
             var draftsRef = drafts;
             sync.CycleCompleted += _ => draftsRef.Wake();
             sync.OwnSentBackfillCompleted += () => draftsRef.Wake();
@@ -443,7 +448,9 @@ internal static class Program
             {
                 s.AddSingleton(settings).AddSingleton(balloons).AddSingleton(worker).AddSingleton(stores).AddSingleton(invites)
                     .AddSingleton<IFreeBusySource>(freeBusy)
-                    .AddSingleton(sp => new FreeTimeFinder(sp.GetRequiredService<IFreeBusySource>(), TimeProvider.System, TimeZoneInfo.Local, logger: loggerFactory.CreateLogger<FreeTimeFinder>()));
+                    .AddSingleton(sp => new FreeTimeFinder(sp.GetRequiredService<IFreeBusySource>(), TimeProvider.System, TimeZoneInfo.Local, logger: loggerFactory.CreateLogger<FreeTimeFinder>(), zones: zones))
+                    .AddSingleton(zones)
+                    .AddSingleton(sp => new DomainZoneTool(zones, sp.GetRequiredService<IFreeBusySource>(), TimeProvider.System));
                 s.AddSingleton(signatures)
                     .AddSingleton<IDraftWriter>(new OutlookDraftWriter(worker, stores, loggerFactory.CreateLogger<OutlookDraftWriter>()))
                     .AddSingleton<CreateDraftTool>();
