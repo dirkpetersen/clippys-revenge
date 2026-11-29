@@ -233,7 +233,7 @@ public class AnthropicApiModelAliasTests
         var ct = TestContext.Current.CancellationToken;
         using var m = Model();
         var s = await m.CheckAsync(ct);
-        Assert.Equal(new ModelStatus(true, "✓ API key works (opus → claude-opus-6)"), s);
+        Assert.Equal(new ModelStatus(true, "✓ Saved API key works (opus → claude-opus-6)"), s);
         Assert.All(_fake.Requests, r => Assert.Equal("/v1/models", r.Uri.AbsolutePath));
         Assert.DoesNotContain(_fake.Requests, r => r.Uri.AbsolutePath.StartsWith("/v1/models/", StringComparison.Ordinal));
 
@@ -246,6 +246,17 @@ public class AnthropicApiModelAliasTests
     }
 
     [Fact]
+    public async Task Check_Alias_EnvironmentOrigin_Texts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var m = new AnthropicApiModel(() => new AiDraftingSettings { Model = "opus" }, () => _key(), _fake,
+            origin: ApiKeyOrigin.Environment);
+        Assert.Equal(new ModelStatus(true, "✓ API key from ANTHROPIC_API_KEY works (opus → claude-opus-6)"), await m.CheckAsync(ct));
+        _list = (_, _) => Task.FromResult(FakeAnthropicHandler.Json(401, "{}"));
+        Assert.Equal(new ModelStatus(false, "✗ The API key from ANTHROPIC_API_KEY was rejected (HTTP 401)."), await m.CheckAsync(ct));
+    }
+
+    [Fact]
     public async Task Check_Alias_Failures()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -253,7 +264,7 @@ public class AnthropicApiModelAliasTests
         _list = (_, _) => Task.FromResult(FakeAnthropicHandler.Json(500, "{}"));
         Assert.Equal(new ModelStatus(false, "✗ api.anthropic.com didn't answer."), await m.CheckAsync(ct));
         _list = (_, _) => Task.FromResult(FakeAnthropicHandler.Json(401, "{}"));
-        Assert.Equal(new ModelStatus(false, "✗ The API key was rejected (HTTP 401)."), await m.CheckAsync(ct));
+        Assert.Equal(new ModelStatus(false, "✗ The saved API key was rejected (HTTP 401)."), await m.CheckAsync(ct));
 
         _key = () => null;
         var before = _fake.Calls;

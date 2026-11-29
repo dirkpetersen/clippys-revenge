@@ -47,6 +47,27 @@ public sealed class AnthropicApiEnvironmentTests : IDisposable
     }
 
     [Fact]
+    public async Task EnvironmentOrigin_NeverReadsTheEnvironmentItself()
+    {
+        var fake = new FakeAnthropicHandler();
+        using var m = new AnthropicApiModel(() => new AiDraftingSettings { Model = "claude-opus-5-5" }, () => null, fake,
+            origin: ApiKeyOrigin.Environment);
+        Assert.IsType<ModelResult.NotSignedIn>(await m.RunAsync(Req(), TestContext.Current.CancellationToken));
+        Assert.Equal("✗ ANTHROPIC_API_KEY isn't set.", (await m.CheckAsync(TestContext.Current.CancellationToken)).Text);
+        Assert.Equal(0, fake.Calls);
+    }
+
+    [Fact]
+    public async Task EnvironmentOrigin_SendsTheKeyItIsGiven()
+    {
+        var fake = new FakeAnthropicHandler();
+        using var m = new AnthropicApiModel(() => new AiDraftingSettings { Model = "claude-opus-5-5" }, () => "test-api-key-0002", fake,
+            origin: ApiKeyOrigin.Environment);
+        Assert.IsType<ModelResult.Ok>(await m.RunAsync(Req(), TestContext.Current.CancellationToken));
+        Assert.Equal("Bearer test-api-key-0002", fake.Last.Headers["Authorization"]);
+    }
+
+    [Fact]
     public async Task NoSavedKey_DoesNotFallBackToEnvironment()
     {
         var fake = new FakeAnthropicHandler();

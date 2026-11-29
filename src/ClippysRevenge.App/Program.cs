@@ -211,8 +211,15 @@ internal static class Program
             aiUsage = new AiUsage(() => usageIndexes.For(MailboxIndexes.OwnMailbox), TimeZoneInfo.Local,
                 logger: loggerFactory.CreateLogger<AiUsage>());
             aiUsage.Load();   // once, before the worker and the style skill exist (SPEC 19.13)
-            draftModel = new UsageRecordingModel(new DraftModelSwitch(() => settings.AiDrafting, cliModel, apiModel),
-                () => settings.AiDrafting, aiUsage, loggerFactory.CreateLogger<UsageRecordingModel>());
+            var modelSwitch = new DraftModelSwitch(() => settings.AiDrafting, cliModel, apiModel, null,
+                () =>
+                {
+                    try { return store.LoadApiKey() is { } k && SettingsStore.IsValidApiKeyFormat(k); }
+                    catch (Exception) { return false; }
+                },
+                () => false, logger: loggerFactory.CreateLogger<DraftModelSwitch>());
+            draftModel = new UsageRecordingModel(modelSwitch, modelSwitch.ChooseSource, aiUsage,
+                loggerFactory.CreateLogger<UsageRecordingModel>());
             aiMailbox = new OutlookAiMailbox(worker, mail, stores, loggerFactory.CreateLogger<OutlookAiMailbox>());
             var syncRef = sync;
             var indexesRef = indexes;

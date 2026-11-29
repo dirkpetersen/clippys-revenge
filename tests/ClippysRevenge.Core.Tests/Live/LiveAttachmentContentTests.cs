@@ -269,7 +269,7 @@ internal sealed class AttachmentDraftRun : IDisposable
         Guard = new GuardedModel(cli, model, fx.RunToken, meetingNote: false, extraCheck: extraCheck);
         _usage = new AiUsage(() => fx.Indexes.For(""), TimeZoneInfo.Local);
         _usage.Load();
-        var recording = new UsageRecordingModel(Guard, () => s.AiDrafting, _usage, Log);
+        var recording = new UsageRecordingModel(Guard, () => AiSource.ClaudeCode, _usage, Log);
 
         // A.4 Mailbox with the sender filled in only when Outlook gave no SMTP address.
         _filling = new SenderFillingMailbox(new OutlookAiMailbox(fx.Worker, fx.Mail, fx.Stores), srcId, identity.OwnSmtp);

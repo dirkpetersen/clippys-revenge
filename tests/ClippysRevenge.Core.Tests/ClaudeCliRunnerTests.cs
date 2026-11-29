@@ -3,13 +3,19 @@ using System.Text;
 
 namespace ClippysRevenge.Core.Tests;
 
+[Collection("ProcessEnvironment")]
 public sealed class ClaudeCliRunnerTests : IDisposable
 {
+    private readonly string? _savedKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+    private readonly string? _savedOther = Environment.GetEnvironmentVariable("CLIPPY_OTHER");
+
     private readonly string _scripts = Path.Combine(Path.GetTempPath(), "clippy-fc-s-" + Guid.NewGuid().ToString("N"));
     private readonly string _work = Path.Combine(Path.GetTempPath(), "clippy-fc-w-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
+        Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", _savedKey);
+        Environment.SetEnvironmentVariable("CLIPPY_OTHER", _savedOther);
         foreach (var d in new[] { _scripts, _work })
         {
             try { Directory.Delete(d, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -87,6 +93,40 @@ public sealed class ClaudeCliRunnerTests : IDisposable
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
         return EchoScenario();
+    }
+
+    private async Task EnvScenario(ClaudeCliCommand cmd)
+    {
+        Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", "x");
+        Environment.SetEnvironmentVariable("CLIPPY_OTHER", "y");
+        var r = await Runner().RunAsync(cmd, [], null, TimeSpan.FromSeconds(60), CancellationToken.None);
+        Assert.Equal(CliRunOutcome.Exited, r.Outcome);
+        Assert.Equal("k=unset o=y", r.Stdout.Trim());
+    }
+
+    [Fact]
+    public async Task ChildEnvironment_WithoutApiKey_Sh()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "sh variant");
+        Directory.CreateDirectory(_scripts);
+        var sh = Path.Combine(_scripts, "env.sh");
+        await File.WriteAllTextAsync(sh, "echo \"k=${ANTHROPIC_API_KEY-unset} o=${CLIPPY_OTHER-unset}\"\n",
+            new UTF8Encoding(false), TestContext.Current.CancellationToken);
+        await EnvScenario(new ClaudeCliCommand("sh", [sh]));
+    }
+
+    [Fact]
+    [Trait("os", "windows")]
+    public async Task ChildEnvironment_WithoutApiKey_PowerShell()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only");
+        Directory.CreateDirectory(_scripts);
+        var ps = Path.Combine(_scripts, "env.ps1");
+        await File.WriteAllTextAsync(ps,
+            "$k = if ($null -eq $env:ANTHROPIC_API_KEY) { 'unset' } else { $env:ANTHROPIC_API_KEY }\n" +
+            "[Console]::Out.Write(\"k=$k o=$env:CLIPPY_OTHER\")\n",
+            new UTF8Encoding(false), TestContext.Current.CancellationToken);
+        await EnvScenario(new ClaudeCliCommand("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps]));
     }
 
     [Fact]

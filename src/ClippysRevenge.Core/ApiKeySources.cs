@@ -10,7 +10,7 @@ public sealed class EnvironmentApiKey
 {
     public const string VariableName = "ANTHROPIC_API_KEY";
     public const string InvalidWarning =
-        "AI drafts: ANTHROPIC_API_KEY is set but doesn't look like an API key, so Clippy ignores it.";
+        "AI drafts: " + VariableName + " is set but doesn't look like an API key, so Clippy ignores it.";
 
     private readonly Func<string, string?> _processEnv;
     private readonly Func<string, string?>? _userEnv;
