@@ -260,8 +260,26 @@ public class SafetySourceScanTests
     [Fact]
     public void ProcessStart_OnlyInOutlookLauncher_AndLauncherUsesNoCom()
     {
-        AssertNone(Find(f => f.Code, @"\bProcess\s*\.\s*Start\b|\bShellExecute\w*\s*\(", f => f.Rel == Launcher || f.Rel == TrayFile || f.Rel == ClaudeCliFile || f.Rel == RestarterFile || f.Rel == NotepadFile),
-            "Only OutlookLauncher.cs, FactsNotepad.cs (notepad.exe), TrayApp.cs (ShellOpen: folders, the skill file, the manual link), ClaudeCli.cs and UpdateRestarter.cs (the update handover) may start a process.");
+        AssertNone(Find(f => f.Code, @"\bProcess\s*\.\s*Start\b|\bShellExecute\w*\s*\(", f => f.Rel == Launcher || f.Rel == TrayFile || f.Rel == ClaudeCliFile || f.Rel == RestarterFile || f.Rel == NotepadFile || f.Rel == SetupLauncherFile),
+            "Only OutlookLauncher.cs, FactsNotepad.cs (notepad.exe), TrayApp.cs (ShellOpen: folders, the skill file, the manual link), ClaudeCli.cs, ClaudeSetupLauncher.cs (visible sign-in console / installer window) and UpdateRestarter.cs (the update handover) may start a process.");
+
+        // ClaudeSetupLauncher (SPEC 28.9): a visible console, no shell, no output read, no sign-in text of its own.
+        var sl = Scan.Value.Files.SingleOrDefault(f => f.Rel == SetupLauncherFile);
+        Assert.NotNull(sl);
+        Assert.Single(Regex.Matches(sl!.Code, @"\bProcess\s*\.\s*Start\b"));
+        Assert.Matches(@"UseShellExecute\s*=\s*false", sl.Code);
+        Assert.DoesNotMatch(@"UseShellExecute\s*=\s*true", sl.Code);
+        Assert.Matches(@"CreateNoWindow\s*=\s*false", sl.Code);
+        Assert.DoesNotMatch(@"\.Arguments\b|\bVerb\s*=|\bRedirect\w+\s*=|\bWaitForExit\b|\bStandard(Output|Error|Input)\b", sl.Code);
+        Assert.Matches(@"Environment\s*\.\s*Remove\s*\(\s*EnvironmentApiKey\s*\.\s*VariableName\s*\)", sl.Code);
+        Assert.Matches(@"Environment\s*\.\s*SystemDirectory", sl.Code);
+        Assert.Matches(@"AiSetupTexts\s*\.\s*InstallCommand", sl.Code);
+        var bannedLiterals = new[] { "auth", "--bare", "login", "status" };
+        var slLits = sl.Literals.Select(l => l[(l.IndexOf('|') + 1)..]).ToList();
+        AssertNone(slLits.Where(t => bannedLiterals.Contains(t, StringComparer.OrdinalIgnoreCase) || t.Contains("claude.ai", StringComparison.OrdinalIgnoreCase)).ToList(),
+            "ClaudeSetupLauncher passes no claude subcommand and holds no claude.ai literal.");
+        Assert.True(IsAiFile(SetupLauncherFile));
+        Assert.Contains(Scan.Value.Files.Where(f => IsAiFile(f.Rel)), f => f.Rel == SetupLauncherFile);
         // TrayApp.ShellOpen hands one path or URL to the shell (not Outlook); it is the only other Process.Start.
         var tray = Scan.Value.Files.Single(f => f.Rel == TrayFile);
         Assert.Single(Regex.Matches(tray.Code, @"\bProcess\s*\.\s*Start\b"));
@@ -292,7 +310,8 @@ public class SafetySourceScanTests
         Assert.Matches(@"Path\s*\.\s*GetFullPath\s*\(\s*paths\s*\.\s*ExePath\s*\)", r.Code);
     }
 
-    private const string NotepadFile = "src/ClippysRevenge.App/Tray/FactsNotepad.cs";
+    private const string SetupLauncherFile = "src/ClippysRevenge.App/Tray/ClaudeSetupLauncher.cs";
+    private const string NotepadFile ="src/ClippysRevenge.App/Tray/FactsNotepad.cs";
     private const string RestarterFile = "src/ClippysRevenge.App/UpdateRestarter.cs";
     private const string UpdateInstallFile = "src/ClippysRevenge.Core/UpdateInstall.cs";
     private const string KillRegex = @"\.\s*Kill\s*\(";
@@ -398,8 +417,23 @@ public class SafetySourceScanTests
         AssertNone(bad, "AI UI strings must never mention a sign-in (claude.ai, login, setup-token, oauth).");
 
         var trayFiles = ui.Where(f => f.Rel.StartsWith(TrayDir, StringComparison.Ordinal)).ToList();
-        AssertNone(trayFiles.Where(f => Regex.IsMatch(f.Code, @"\bLoadApiKey\b|\bCachedApiKey\b|\bEnvironmentApiKey\b")).Select(f => f.Rel).ToList(),
+        // ClaudeSetupLauncher names EnvironmentApiKey.VariableName only, to strip the variable from the child's environment.
+        AssertNone(trayFiles.Where(f => f.Rel != SetupLauncherFile && Regex.IsMatch(f.Code, @"\bLoadApiKey\b|\bCachedApiKey\b|\bEnvironmentApiKey\b")).Select(f => f.Rel).ToList(),
             "Tray code never reads the API key: only Program calls LoadApiKey and EnvironmentApiKey.");
+        AssertNone(trayFiles.Where(f => f.Rel == SetupLauncherFile && Regex.IsMatch(f.Code, @"\bLoadApiKey\b|\bCachedApiKey\b|\bEnvironmentApiKey\s*\.\s*(?!VariableName\b)")).Select(f => f.Rel).ToList(),
+            "The setup launcher may use only EnvironmentApiKey.VariableName.");
+        var setupForm = trayFiles.Where(f => f.Rel == TrayDir + "AiSetupForm.cs").ToList();
+        Assert.Single(setupForm);
+        var setupBox = new Regex(@"\G\s*(""""\s*;|ApiKeyField\s*\.\s*(Placeholder\s*;|TextFor\s*\()|view\s*\.\s*KeyBoxText\s*;)");
+        var setupAssignments = 0;
+        foreach (Match m in Regex.Matches(setupForm[0].Code, @"_keyBox\s*\.\s*Text\s*=(?!=)"))
+        {
+            setupAssignments++;
+            Assert.Matches(setupBox, setupForm[0].Code[(m.Index + m.Length)..]);
+        }
+        Assert.True(setupAssignments >= 1);
+        AssertNone(setupForm.Where(f => Regex.IsMatch(f.Code, @"Text\s*=[^;]*_keyBox|Log\w*\([^;]*_keyBox")).Select(f => f.Rel).ToList(),
+            "The setup key box is read only to decide and to save; never logged or shown.");
 
         var form = trayFiles.Where(f => f.Rel.StartsWith(TrayDir + "SettingsForm", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(form);
