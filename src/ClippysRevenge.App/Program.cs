@@ -231,8 +231,7 @@ internal static class Program
                 source => hub.Event(ActivityKind.Ai, AiSourceTexts.Event(source)),
                 loggerFactory.CreateLogger<DraftModelSwitch>());
             modelSwitch = theSwitch;
-            draftModel = new UsageRecordingModel(theSwitch, () => theSwitch.LastSource ?? AiSource.None, aiUsage,
-                loggerFactory.CreateLogger<UsageRecordingModel>());
+            draftModel = theSwitch;   // usage is recorded by the inner wrappers only (SPEC 19.13)
             aiMailbox = new OutlookAiMailbox(worker, mail, stores, loggerFactory.CreateLogger<OutlookAiMailbox>());
             var syncRef = sync;
             var indexesRef = indexes;
@@ -616,7 +615,7 @@ internal static class Program
 
     /// <summary>Process entry point only: blocks the STA main thread before the message loop starts or after it ended.
     /// Task.Run avoids the WinForms SynchronizationContext.</summary>
-    /// <summary>The own mailbox owner's display name for "Edit my factsâ€¦", or null when Outlook doesn't answer within 5 s.</summary>
+    /// <summary>The own mailbox owner's display name for "Edit my facts…", or null when Outlook doesn't answer within 5 s.</summary>
     private static async Task<string?> OwnerNameAsync(OutlookAiMailbox mailbox, CancellationToken ct) =>
         (await mailbox.GetIdentityAsync(WorkPriority.Interactive, ct).WaitAsync(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))?.DisplayName;
 

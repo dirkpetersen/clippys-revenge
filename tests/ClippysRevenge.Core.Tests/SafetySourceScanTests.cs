@@ -994,6 +994,17 @@ public class SafetySourceScanTests
     }
 
     [Fact]
+    public void Program_UsageIsRecordedOncePerCall()
+    {
+        // SPEC 19.13 (M22 review): one UsageRecordingModel per inner model, none around the switch.
+        var code = Scan.Value.Files.Single(x => x.Rel == ProgramFile).Code;
+        const string pattern = @"new\s+UsageRecordingModel\s*\(\s*theSwitch\b";
+        Assert.DoesNotMatch(pattern, code);
+        Assert.Matches(pattern, "draftModel = new UsageRecordingModel(theSwitch, () => x, aiUsage, log);");
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(code, @"new\s+UsageRecordingModel\s*\(").Count);
+    }
+
+    [Fact]
     public void ClaudeCli_RemovesApiKeyFromChildEnvironment()
     {
         var f = Scan.Value.Files.Single(x => x.Rel == ClaudeCliFile);
