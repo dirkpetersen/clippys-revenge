@@ -39,7 +39,7 @@ User documentation: <https://dirkpetersen.github.io/clippys-revenge/>.
 
 ## AI drafts (optional)
 
-Turn on [AI drafts](https://dirkpetersen.github.io/clippys-revenge/ai-drafts/) and Clippy writes reply drafts to new mail in your own style, using your signed-in Claude Code or an Anthropic API key. The default model is the latest Opus. Off by default, asks for consent, saves drafts only (never sends), and the model gets no tools. When an email asks for a meeting, the draft offers free times that Clippy picks from your calendar.
+Turn on [AI drafts](https://dirkpetersen.github.io/clippys-revenge/ai-drafts/) and Clippy writes reply drafts to new mail in your own style, using an Anthropic API key (saved in Clippy or in `ANTHROPIC_API_KEY`) or your signed-in Claude Code. A setup window opens on the first run and from the tray (**AI drafts**, **Set up AI…**). The default model is the latest Opus. Off by default, asks for consent, saves drafts only (never sends), and the model gets no tools. When an email asks for a meeting, the draft offers free times that Clippy picks from your calendar.
 
 - **Outdated drafts.** When a newer message arrives in a thread where Clippy left an unsent AI draft, Clippy re-checks it: it keeps the draft, replaces it, or moves it to **Deleted Items** when no reply is needed any more. It only does this for a draft you haven't edited, opened or sent, and never empties Deleted Items. Turn it off with **Update or remove my AI drafts when a thread moves on** in Settings. See [Outdated drafts](https://dirkpetersen.github.io/clippys-revenge/ai-drafts/#outdated-drafts).
 - **Rescan.** Tray, **AI drafts**, **Rescan emails from the last 24 hours…** drafts replies for the last day of mail, with a confirmation, a daily limit and **Cancel rescan**.
@@ -118,6 +118,7 @@ asking.
    claude mcp add --scope user --transport http clippy http://127.0.0.1:8765/mcp --header "Authorization: Bearer <token>"
    ```
 3. Paste it in a terminal where Claude Code runs (Windows or WSL).
+4. The **Set up AI drafts** window opens on the first run. It asks for an Anthropic API key first and, only if you decline, helps you install and sign in to Claude Code. Later: tray, **AI drafts**, **Set up AI…**.
 
 Clippy attaches to a running Outlook and never starts it by itself. If
 Outlook isn't running, indexing waits. The tray's **Start Outlook** item
