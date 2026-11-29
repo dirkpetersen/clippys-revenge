@@ -3,6 +3,45 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
+## v0.1.4 - 2026-11-28
+
+Clippy now reaches Claude through an API key first, and helps you set it up. Nothing is
+sent, no email is deleted or moved, and drafts are still only saved.
+
+- **Setup window.** A new window, **Set up AI drafts**, opens on the first run. It asks
+  for an Anthropic API key first. Only if you choose **I don't want to use an API key**
+  does it help with Claude Code for Windows: **Install Claude Code** opens a PowerShell
+  window that runs `irm https://claude.ai/install.ps1 | iex` (shown before you click),
+  **Sign in to Claude Code** opens a Claude Code window where you sign in with your
+  organization's Claude account, and **Re-check** looks again. It never turns AI drafts
+  on by itself.
+- **For existing users: Set up AI….** The window doesn't open by itself after an update.
+  Open it from the tray: **AI drafts**, **Set up AI…**.
+- **`ANTHROPIC_API_KEY` is used.** If the variable is set on your PC, Clippy can use that
+  key. The setup window shows it as a mask such as `sk-ant-…a1b2` and offers **Store this
+  key in Clippy**; Settings has a line for it and a **Store in Clippy** button. It is
+  never shown in full, stored by itself or written to the log.
+- **New default, Automatic.** The saved API key first, else `ANTHROPIC_API_KEY`, else
+  Claude Code. If Clippy picks a source and it fails, it doesn't switch to another one.
+  The tray's **AI drafts** menu shows which one is in use (`Uses the saved API key`,
+  `Uses the API key from ANTHROPIC_API_KEY`, `Uses Claude Code`), and Activity notes when
+  it changes.
+- **Your old setting is migrated once.** If your setting was **Claude Code on this PC**,
+  the first start of 0.1.4 changes it to **Automatic**, unless you had saved an API key
+  before (then Claude Code stays). A choice you make later, in Settings or in the setup
+  window, is kept. **Anthropic API key** is unchanged.
+- **Claude Code never gets your key.** Clippy removes `ANTHROPIC_API_KEY` from the
+  environment of every Claude Code process it starts, so Claude Code keeps using your
+  Claude sign-in.
+- **Billing is different.** An API key is billed per token to the Anthropic API account
+  it belongs to. Claude Code uses your Claude subscription, or your organization's Claude
+  account. The setup window and Settings say so.
+- **The key box shows `************`** while a key is saved. That is a fixed placeholder,
+  not your key. Typing replaces it, and **Remove key…** is the only way to delete the key.
+- **Clearer status lines.** They now say where the key comes from, for example
+  `✓ Saved API key works (<model>)` or `✓ API key from ANTHROPIC_API_KEY works (<model>)`.
+
+See [AI drafts](ai-drafts.md#set-up).
 ## v0.1.3 - 2026-11-28
 
 Meeting times now work for people in other time zones. Clippy has fourteen tools. Nothing

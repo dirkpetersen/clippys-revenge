@@ -31,7 +31,9 @@ little as possible and to keep that access on your PC.
   [AI drafts](ai-drafts.md#attachments-and-shared-files), the text of attachments and of
   synced OneDrive/SharePoint files is read in memory for one draft request, sent to
   Claude, and never written to the index, settings, logs or Activity.
-- **Never touches your Claude credentials.** [AI drafts](ai-drafts.md) run your own signed-in Claude Code, or an API key you type in. Clippy never reads Claude Code's stored sign-in.
+- **Never touches your Claude credentials.** [AI drafts](ai-drafts.md) run your own signed-in Claude Code, or use an Anthropic API key (one you type in, or the `ANTHROPIC_API_KEY` variable). Clippy never reads Claude Code's stored sign-in.
+- **The environment: one variable.** Since 0.1.4 Clippy reads `ANTHROPIC_API_KEY`, per call, from the process environment and your user environment, and nothing else about Anthropic or Claude. It never stores, logs or shows it in full (only a mask such as `sk-ant-…a1b2`), and it never passes it to `claude`: the variable is removed from the environment of every Claude Code process Clippy starts.
+- **The installer runs only when you click.** The setup window's **Install Claude Code** opens a visible PowerShell window with the command shown beforehand (`irm https://claude.ai/install.ps1 | iex`), under your own execution policy. **Sign in to Claude Code** opens a visible Claude Code window. Clippy doesn't read either window or any file they write.
 
 ## Network
 
@@ -250,7 +252,8 @@ data after it leaves Clippy.
 
 Clippy never reads Claude Code's stored credentials, never calls an API with them,
 and never offers a claude.ai sign-in. It runs your own `claude` command, or uses an
-API key you typed in (stored DPAPI-encrypted). Logs and the Activity window don't
+API key you typed in (stored DPAPI-encrypted) or that is in `ANTHROPIC_API_KEY`.
+Neither that key, nor a mask of it, nor the variable's value is ever logged or put in the Activity window. Logs and the Activity window don't
 contain mail text, prompts, your facts, related mail, the style guide, the reason line or Claude's answers.
 
 ### Attachment text and shared files

@@ -143,6 +143,37 @@ update, samples of your sent mail go too, and up to 20 pairs of an AI draft and 
 sent after editing it (unless you turn that off). Files themselves and images never do.
 See [what is sent](ai-drafts.md#consent-and-what-is-sent).
 
+## I set ANTHROPIC_API_KEY but Clippy uses Claude Code
+
+Check, in this order:
+
+- **Is the value a key?** Clippy ignores a value that doesn't look like an Anthropic API
+  key. The Settings line then reads `ANTHROPIC_API_KEY is set, but it doesn't look like
+  an API key, so Clippy ignores it.`
+- **Is the Use choice set to Claude Code on this PC?** That choice never looks at a key. It is
+  set when you declined a key in the setup window, and it was kept in 0.1.4 if you had
+  saved an API key before. Choose **Automatic** under **Use**.
+- **Did the variable change while Clippy was running?** A value set in your user
+  environment is seen at the next draft. A value in the environment Clippy was started
+  with is read at start: restart Clippy (tray, **Exit**, start it again).
+- **Is the variable in your terminal only?** Clippy doesn't see variables set in a
+  terminal window after it has started. Set it for your Windows user instead.
+
+The tray's **AI drafts** menu shows what was last used: `Uses the API key from
+ANTHROPIC_API_KEY` or `Uses Claude Code`. See [The ANTHROPIC_API_KEY
+variable](ai-drafts.md#the-anthropic_api_key-variable).
+
+## My drafts used my API key, not my subscription
+
+With **Automatic**, a key saved in Clippy, or in `ANTHROPIC_API_KEY`, is used before
+Claude Code, and an API key is billed per token to its Anthropic API account, not to your
+Claude subscription. To use your subscription, choose **Claude Code on this PC (your
+Claude subscription)** under **Use** in Settings, **AI drafts**, or press **Remove key…**
+and unset the variable. The tray menu line `Uses the saved API key` or `Uses the API key
+from ANTHROPIC_API_KEY` tells you what is in use. Clippy never hands `ANTHROPIC_API_KEY` to
+Claude Code, so Claude Code keeps using your subscription whatever the variable holds.
+See [What it costs](ai-drafts.md#what-it-costs-api-key-or-claude-code).
+
 ## Does Clippy learn from how I edit its drafts?
 
 Yes, since version 0.1.1, unless you turn it off. When you send a reply that began as
