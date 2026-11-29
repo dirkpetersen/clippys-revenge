@@ -462,9 +462,18 @@ user clicks **Store this key in Clippy** (§28.8) or **Store in Clippy**
 missing, undecryptable or blank file, and throws on other I/O errors.
 `SaveApiKey(key)` trims the key and rejects blank keys, keys over 512
 characters and keys with whitespace or control characters (from M22
-also keys made only of `*`, so the key field's placeholder, §28.7, can
-never become a key; `IsValidApiKeyFormat` applies the same rule); its error
-texts never include the key. `SaveApiKey(null)` deletes the file.
+also any key containing `*`, so the key field's placeholder, §28.7, can
+never become part of a key, and keys shorter than
+`SettingsStore.MinApiKeyLength = 20`; `IsValidApiKeyFormat` applies the
+same rule to saved keys and to `ANTHROPIC_API_KEY`). Error texts, checked
+in this order (M22 review): `The API key is empty.`,
+`The API key can't contain '*'.`,
+`The API key must be a single line without spaces.` (whitespace or
+control characters), `The API key is too short.`, then the existing
+single-line text for a key over 512 characters; they never include the
+key. When `ReadSettings` migrates anything (`MigrateLegacyModel`,
+`MigrateBackend`) and the result is valid, it saves the settings once
+(normal atomic save), so a migration is never undone at the next start. `SaveApiKey(null)` deletes the file.
 `SettingsStore.CachedApiKey` (the last key loaded or saved) feeds log
 redaction; the app loads the key once at start-up for this.
 
@@ -3439,8 +3448,8 @@ default, ordinal) into `opus`; any other value (`Claude-Opus-5-5`,
 `FillDefaults`, because `Settings.Clone()` is `FromJson(ToJson())` and
 the Settings editor clones on every Apply, so a migration there would
 silently rewrite a `claude-opus-5-5` the user had just typed. The
-migrated value isn't written back at load time; the next normal Save
-writes `opus`. No log, warning or event. (A user who had typed
+migrated value is written back once at load (M22 review: `ReadSettings`
+saves when a migration changed anything), so the file then holds `opus`. No log, warning or event. (A user who had typed
 `claude-opus-5-5` on purpose before M16.1 is migrated once too;
 accepted, since the two can't be told apart.) The `Model` validation
 message becomes (`AiDraftingSettings.ModelMessage`)
@@ -9379,8 +9388,8 @@ The switch's `None` text is
   otherwise returns false and changes nothing else. `SettingsStore.ReadSettings`
   calls it right after `MigrateLegacyModel()` with
   `File.Exists(ApiKeyPath)`. Like the model migration it is not in
-  `FillDefaults` (Clone round trips) and isn't written back at load; the
-  next normal Save writes it. No log, warning or event.
+  `FillDefaults` (Clone round trips); `ReadSettings` saves once when a
+  migration changed anything (M22 review), so it is never undone at the next start. No log, warning or event.
 - `ChooseBackend(AiBackend backend)` sets `Backend` and
   `BackendChosen = true`; throws `ArgumentOutOfRangeException` for an
   undefined value. Every UI write of `Backend` (the Settings radios, the
@@ -9403,12 +9412,14 @@ Nothing is added; every other variable is inherited as before.
   so typed text shows as `*` too. Nothing derived from the saved key is
   ever put in the control.
 - `ApiKeyField.Decide(string? boxText, bool keySaved)` →
-  `ApiKeyFieldAction`: the text trimmed is empty → `Nothing`; it is made
-  only of `*` → `Keep` when `keySaved`, else `Nothing`; anything else →
-  `Save`. **Save key** is enabled only for `Save`. Focus on the box
-  selects all, so typing replaces the placeholder. The placeholder (or
-  any all-`*` text) is never passed to `SaveApiKey`, and `SaveApiKey`
-  rejects all-`*` keys too (§5.1). Removing a saved key is only
+  `ApiKeyFieldAction`: the text trimmed is empty → `Nothing`; it
+  contains any `*` → `Keep` when `keySaved`, else `Nothing`; anything
+  else → `Save`. **Save key** is enabled only for `Save`. Focus on the
+  box selects all; in addition, while the box text equals the
+  placeholder, a MouseDown, a printable KeyPress, Ctrl+V or Shift+Insert
+  clears it first, so a click-then-paste replaces the placeholder
+  instead of appending to it (M22 review). Text containing `*` is never
+  passed to `SaveApiKey`, and `SaveApiKey` rejects it too (§5.1). Removing a saved key is only
   **Remove key…** (`Remove the saved API key?`, OK/Cancel); afterwards
   the box is empty. After a save the box shows the placeholder.
 - `ApiKeyMask.Mask(string key)` (environment key label only): the key
@@ -9595,7 +9606,7 @@ Core: `AiSourceChooser` (every row of §28.2, undefined backend);
 `EnvironmentApiKey` with fake lookups (process wins, user fallback,
 blank process value, invalid not skipped, throwing lookups, one
 Warning, `LastValid`); `ApiKeyMask`; `ApiKeyField.Decide`;
-`IsValidApiKeyFormat` rejects all-`*`; migration (old `ClaudeCode` →
+`IsValidApiKeyFormat` rejects any `*` and keys under 20 characters; migration (old `ClaudeCode` →
 `Auto`, kept with a key file, `ApiKey` kept, `BackendChosen` stops it,
 Clone doesn't migrate); `ChooseBackend`; `DraftModelSwitch` with fake
 models (source per call, no fall-through, `None`, `LastSource`,
