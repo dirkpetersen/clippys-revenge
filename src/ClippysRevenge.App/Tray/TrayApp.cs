@@ -45,7 +45,8 @@ internal sealed record TrayServices(
     AiTrayServices? Ai = null,
     Func<AboutForm>? CreateAboutForm = null,
     DraftInviteTrayServices? DraftInvites = null,
-    AttentionCount? Attention = null, Func<string?>? AiUsageLine = null);
+    AttentionCount? Attention = null, Func<string?>? AiUsageLine = null,
+    Func<AiSource?>? AiSource = null);
 
 /// <summary>Tray icon and menu (SPEC 6.1, 6.2). All UI objects are touched on the UI thread only.</summary>
 internal sealed partial class TrayApp : ApplicationContext
@@ -470,6 +471,7 @@ internal sealed partial class TrayApp : ApplicationContext
     private void ApplyAiMenu()
     {
         ApplyUsageItem();
+        ApplySourceItem();
         var ai = _s.Ai;
         var m = AiDraftsMenu.Build(_s.GetSettings().AiDrafting, ai is not null, _s.IsOutlookUnavailable(),
             Volatile.Read(ref _aiBusy) == 1, ai?.CurrentRescan(), Volatile.Read(ref _rescanPhase) == 1);
