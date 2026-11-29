@@ -56,8 +56,9 @@ artwork.
 9. Keep it small: one application project, one core library, and one test
    project.
 10. **AI drafting (§19) is opt-in and draft-only.** It is off by default.
-    When the user turns it on, mail content goes to Claude (the user's own
-    Claude Code CLI, or an Anthropic API key the user enters). Its output
+    When the user turns it on, mail content goes to Claude (an Anthropic
+    API key the user saved in Clippy, from M22 the `ANTHROPIC_API_KEY`
+    environment variable, or the user's own Claude Code CLI; §28). Its output
     only ever becomes a reply draft through the normal reply-draft path
     (rules 4 and 5 hold), or the body of the writing-style skill file
     (§19.6; see §18, open question 11, for the CLAUDE.md wording that
@@ -67,7 +68,12 @@ artwork.
     Claude Code's stored credentials** (OAuth tokens, `.credentials.json`,
     the keychain/credential store) and never calls any API with them, and
     it **never offers a claude.ai sign-in inside Clippy**. Claude Code signs
-    itself in, in the user's own terminal.
+    itself in, in the user's own terminal (from M22 the AI setup window can
+    open that terminal window running the user's `claude`; Clippy never
+    sees the sign-in, §28.9). From M22 (user-approved 2026-11-28) Clippy
+    may read the `ANTHROPIC_API_KEY` environment variable as an API key
+    source (§28.3); it reads no other Anthropic or Claude variable for
+    credentials.
 11. **Auto-update (§20)** fetches only from the project's own GitHub
     releases over HTTPS (pinned hosts), installs only full releases that
     are newer than the running version and match their `SHA256SUMS.txt`,
@@ -86,7 +92,7 @@ artwork.
 | Database | `Microsoft.Data.Sqlite` 10.0.x (bundled SQLite with FTS5) + `Dapper` |
 | Tray UI | WinForms `NotifyIcon` + `ContextMenuStrip`, plus three small forms |
 | Secrets | DPAPI (`ProtectedData`, `DataProtectionScope.CurrentUser`; comes with the Windows Desktop framework, no package) |
-| AI drafting (§19) | The user's installed Claude Code CLI run headless (`claude -p`, default backend), or the official Anthropic C# SDK (NuGet `Anthropic` **13.3.0**, managed only, referenced from `ClippysRevenge.Core`; versions 3.x and below were a different, unofficial package) with a user-supplied API key |
+| AI drafting (§19, §28) | The user's installed Claude Code CLI run headless (`claude -p`), or the official Anthropic C# SDK (NuGet `Anthropic` **13.3.0**, managed only, referenced from `ClippysRevenge.Core`; versions 3.x and below were a different, unofficial package) with a user-supplied API key (saved in Clippy, or from M22 the `ANTHROPIC_API_KEY` environment variable); from M22 the default `Auto` backend picks the saved key, then the environment key, then the CLI (§28.2) |
 | Logging | `Microsoft.Extensions.Logging` → rolling file (§5.1, Core `RollingFileLoggerProvider`) + the in-memory activity feed |
 | Tests | xUnit v3 (`xunit.v3.mtp-off` + `xunit.runner.visualstudio`), run by VSTest `dotnet test`, so `--filter "live!=outlook"` works |
 | Packaging | `dotnet publish -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true` |
@@ -446,12 +452,18 @@ worker makes that explicit and prevents cross-thread COM bugs.
 | Staged update downloads (§20.6) | `%LOCALAPPDATA%\Programs\ClippysRevenge\update\` (next to the installed exe) |
 
 The token and the API key are never written to `settings.json` or to any
-log.
+log. From M22 the `ANTHROPIC_API_KEY` environment variable is a second,
+read-only key source (§28.3): it is read per call, never written
+anywhere by Clippy, and copied into `anthropic-key.bin` only when the
+user clicks **Store this key in Clippy** (§28.8) or **Store in Clippy**
+(§28.10).
 
 **API key file (M11.1).** `SettingsStore.LoadApiKey()` returns null for a
 missing, undecryptable or blank file, and throws on other I/O errors.
 `SaveApiKey(key)` trims the key and rejects blank keys, keys over 512
-characters and keys with whitespace or control characters; its error
+characters and keys with whitespace or control characters (from M22
+also keys made only of `*`, so the key field's placeholder, §28.7, can
+never become a key; `IsValidApiKeyFormat` applies the same rule); its error
 texts never include the key. `SaveApiKey(null)` deletes the file.
 `SettingsStore.CachedApiKey` (the last key loaded or saved) feeds log
 redaction; the app loads the key once at start-up for this.
@@ -636,6 +648,7 @@ Shared mailboxes                           ▸
     Manage in Settings…
 AI drafts                                  ▸  (§19.10)
       Today: 18 AI calls, ~210k tokens (in 190k / out 20k)   (disabled; M19.1, §19.13; only with consent)
+      Uses the saved API key                  (disabled; M22, §28.10; hidden until the first check or call)
     ✓ Draft replies automatically             (checkable = AiDrafting.Enabled)
       Draft a reply to the selected email
       Don't draft for this sender             (M20, §27.7)
@@ -644,6 +657,7 @@ AI drafts                                  ▸  (§19.10)
       Show Drafts in Outlook
     ─────────
     AI drafts settings…
+    Set up AI…                                (M22, §28.8)
     Edit my facts…                            (M18, §25.2)
 Draft invites (2)                          ▸  (M15, §22.3; hidden when none)
     Tue 11/18 10:00–11:00  Project kickoff    (click opens the meeting in Outlook)
@@ -853,7 +867,8 @@ isn't running. I'll wait — or right-click me and pick Start Outlook."
 Balloon notifications are rate-limited to one per minute. They fire on:
 
 - the first run ("Clippy's Revenge is running — right-click to copy the Claude
-  setup command");
+  setup command"); from M22 the first run also opens the AI setup window
+  (§28.8);
 - Outlook becoming unavailable for more than 2 minutes (when the
   episode is a `NotResponding` one, the balloon reads "It looks like
   Outlook isn't responding. I'll keep trying — check Outlook for an open
@@ -2558,6 +2573,10 @@ examples:
   3. Start the HTTP server and sync. If Outlook isn't running, sync waits
      for it (§4). The app does not start Outlook.
   4. Show the first-run balloon (§6.5).
+  5. From M22: open the AI setup window (§28.8) when the AI services
+     exist. It is not shown to users who upgrade (only on a first run,
+     `SettingsLoadResult.FirstRun`); they find it under **AI drafts →
+     Set up AI…**.
 - **Install**:
   1. Download `ClippysRevenge.exe` from the GitHub release, or build it
      with `dotnet publish` (§2).
@@ -2608,7 +2627,7 @@ examples:
 | `PathPolicy` | inside/outside a root, `..` traversal, prefix trick (`C:\Docs2`), UNC and `\\?\`, ADS, junction escape (Windows-only test), read vs write mode |
 | `BearerAuth` | missing, wrong or correct token; `Origin` header → 401; live token swap |
 | `Settings` | defaults, validation bounds, shared mailbox entries, `AttachmentDir` always allowed |
-| Safety | A source scan of `src/` finds **no** `.Send(` at all (since M15; before, exactly one in `OutlookCalendar.CreateMeeting`), `.Display(` only once, in `OutlookCalendar.OpenInvite.cs` (§22.3, §22.7), and no `new Application(`, `Activator.CreateInstance` or `CoCreateInstance` for Outlook. `Process.Start` appears only in `OutlookLauncher.cs`, `Tray/TrayApp.cs` (Open data folder, once), `ClaudeCli.cs` and `UpdateRestarter.cs` (once, `UseShellExecute = false`, no arguments, only `UpdatePaths.ExePath`; §20.11). `.Kill(` appears only in `UpdateRestarter.cs`. The update hosts (`api.github.com`, `githubusercontent.com`, `/releases/download/`) appear as literals only in `UpdateRelease.cs`, and `new HttpClient(` only in `ConnectionTester.cs`, `AnthropicApiModel.cs` and `UpdateClient.cs`. `UseShellExecute = true` appears only in `TrayApp.cs` and `OutlookLauncher.cs`. In the App project, `Delete`/`PermanentDelete`/`EmptyDeletedItems` and `.Move(` calls are allowed only on `File`/`Directory` (plus the one reply-draft `.Move(` into Drafts in `OutlookMail.Reply.cs` and, from M16, the one guarded `.Move(` of an outdated AI draft into Deleted Items in `OutlookMail.ObsoleteDraft.cs`, §23.10). AI additions (§19.12): no `.Send(` or `.Display(` in the AI files, and no `.Move(`/`Delete(` calls there except on `File` or `Directory`; Claude credentials never referenced; `--bare` and `login` never passed to the CLI; `UseShellExecute = true` never used for the CLI |
+| Safety | A source scan of `src/` finds **no** `.Send(` at all (since M15; before, exactly one in `OutlookCalendar.CreateMeeting`), `.Display(` only once, in `OutlookCalendar.OpenInvite.cs` (§22.3, §22.7), and no `new Application(`, `Activator.CreateInstance` or `CoCreateInstance` for Outlook. `Process.Start` appears only in `OutlookLauncher.cs`, `Tray/TrayApp.cs` (Open data folder, once), `ClaudeCli.cs` and `UpdateRestarter.cs` (once, `UseShellExecute = false`, no arguments, only `UpdatePaths.ExePath`; §20.11). `.Kill(` appears only in `UpdateRestarter.cs`. The update hosts (`api.github.com`, `githubusercontent.com`, `/releases/download/`) appear as literals only in `UpdateRelease.cs`, and `new HttpClient(` only in `ConnectionTester.cs`, `AnthropicApiModel.cs` and `UpdateClient.cs`. `UseShellExecute = true` appears only in `TrayApp.cs` and `OutlookLauncher.cs`. In the App project, `Delete`/`PermanentDelete`/`EmptyDeletedItems` and `.Move(` calls are allowed only on `File`/`Directory` (plus the one reply-draft `.Move(` into Drafts in `OutlookMail.Reply.cs` and, from M16, the one guarded `.Move(` of an outdated AI draft into Deleted Items in `OutlookMail.ObsoleteDraft.cs`, §23.10). AI additions (§19.12): no `.Send(` or `.Display(` in the AI files, and no `.Move(`/`Delete(` calls there except on `File` or `Directory`; Claude credentials never referenced; `--bare` and `login` never passed to the CLI; `UseShellExecute = true` never used for the CLI. M22 (§28.12): `Process.Start` also once in `Tray/ClaudeSetupLauncher.cs` (`UseShellExecute = false`, `ArgumentList` only); the literal `ANTHROPIC_API_KEY` only in `ApiKeySources.cs`; `EnvironmentVariableTarget` only in `Program.cs`; the one `claude.ai` literal is the installer command in `AiSetup.cs` |
 | AI drafting (§19.12) | own-text extraction, redaction, header parsing, HTML sanitizer, sampling, rules, prompt rendering, JSON parsing and validation, CLI args and output parsing (with a fake `claude`), daily limit and backoff with a fake clock, skill edit detection |
 | Auto-update (§20) | SemVer parse and precedence, informational-version parsing, release JSON rules, `SHA256SUMS.txt` parsing, due times with a fake clock, installed-copy check, state file round trip and repair, About texts; the HTTP client with a fake handler (headers, redirect allow-list, caps, hash and size checks, stalls); the swap, handover, rollback and start-up decisions in temp folders with a fake process; renaming a running exe (Windows-only) |
 | Meeting times (§21, M13) | owner tiers and adjacency, exact-length options, the Europe split (all in hours, mixed, none), line format, `SenderRegion` decision table, HTML insertion, `meeting` parsing, drafting with a fake free/busy source, ranked `find_free_times`, the skill's fixed section, hash and refresh (§21.9) |
@@ -3161,6 +3180,70 @@ scope".
 - No hard rule changes: nothing is sent, deleted or launched, no network
   call is added, the model still never sees or computes times.
 
+Decided (2026-11-28, the user's requests and the coordinator, M22;
+§28, §19.2, §19.3, §19.10, §1.10, §5.1, §14). The user asked: "By default
+we are using claude code on Windows but if the user has set
+ANTHROPIC_API_KEY this should be used first, also as setup time we should
+ask for that key first and only if the user does not have launch or
+install claude code for windows", then "it should check the envionment
+if there is a key set and if yes it should offer to store that key or you
+cna paste a diffferent key,,, only if we decline that we use claude code
+with enterprise login", then "when the api key is saved show a few
+************* in that field". **Hard-rule change approved by the user
+(2026-11-28):** Clippy may read `ANTHROPIC_API_KEY` from the environment.
+The rest of "never touch Claude credentials" stays.
+- **`AiBackend.Auto` is the new default:** saved DPAPI key → environment
+  key → Claude Code CLI (§28.2). The saved key comes first because it is
+  what the user chose in Clippy (setup or Settings).
+- **`ApiKey` = saved key, else environment key**, never the CLI. Same
+  order as Auto minus the CLI, so one rule explains both.
+- **`ClaudeCode` = the CLI only**, and from M22 the CLI child process never
+  gets `ANTHROPIC_API_KEY` (§28.6). This changes the CLI path on purpose:
+  in `-p` mode Claude Code always uses that variable when present
+  (Anthropic's setup docs), so "Claude Code on this PC (your Claude
+  subscription)" and the setup's "decline the key" would otherwise still
+  bill the API key. Other variables are inherited as before.
+- **No fall-through on failure.** The first *present* source is used; a
+  rejected key (401/403) gives `NotSignedIn` and the status names the
+  source. Falling back silently would switch who pays (API account vs.
+  subscription), and for an inherited environment key the CLI would have
+  failed with the same key anyway.
+- **Environment lookup:** the process environment first; when the
+  variable is missing or blank there, the user's environment
+  (`HKCU\Environment`), so a key set after Clippy started is seen. The
+  first non-blank value decides (an invalid one isn't skipped). A changed
+  value in the process environment needs a Clippy restart.
+- **Migration:** a stored `ClaudeCode` (the old default; explicit and
+  default can't be told apart) becomes `Auto` once, unless
+  `anthropic-key.bin` exists (then the user had tried the API and went
+  back to Claude Code, so it stays). `ApiKey` stays. A new internal flag
+  `BackendChosen` stops the migration from undoing a later explicit
+  choice (§28.5).
+- **Setup decisions are recorded:** storing or saving a key sets
+  `Auto` (with a saved key Auto behaves like ApiKey, and if the key is
+  removed later it falls back gracefully); "I don't want to use an API
+  key" sets `ClaudeCode`, so Auto never picks up the environment key
+  afterwards.
+- **Setup window on first run only**, not after an upgrade (no flag; the
+  tray item **Set up AI…** and the changelog cover existing users).
+  Finishing setup never turns AI drafts on; the Done page has a
+  **Turn on AI drafts…** button that runs the existing tray toggle
+  (consent first).
+- **Installer:** Anthropic's native Windows installer
+  (`irm https://claude.ai/install.ps1 | iex`) in a visible PowerShell
+  window, shown on the page before the click, not winget: it is the
+  recommended method, auto-updates, needs no admin, and installs to
+  `%USERPROFILE%\.local\bin\claude.exe`, which `ClaudeCliLocator` checks
+  directly, so **Re-check** finds it without the PATH change winget would
+  need Clippy to be restarted for; winget may also be missing.
+- **Key display:** the key field shows a fixed `************` (12 `*`)
+  while a key is saved, never derived from the key (§28.7). The
+  environment key is shown only as a mask (`sk-ant-…` + last 4) in a
+  label. Masks are never logged.
+- **Billing note** in the setup window and the Settings tab: API keys
+  are billed per token to the Anthropic API account, unlike a Claude
+  subscription.
+
 Open:
 
 1. **Read state and `LastModificationTime`**: if marking a message read
@@ -3319,7 +3402,8 @@ sends.
 | `Enabled` | `false` | Automatic drafting. Can only be `true` when `ConsentedAtUtc` is set |
 | `ConsentedAtUtc` | `null` | Set when the user accepts the consent dialog (§19.10). Never cleared by Clippy |
 | `EnabledAtUtc` | `null` | Set to now each time `Enabled` goes from false to true; mail received earlier is ignored |
-| `Backend` | `ClaudeCode` | `ClaudeCode` or `ApiKey` |
+| `Backend` | `Auto` (since M22; before, `ClaudeCode`) | `Auto`, `ClaudeCode` or `ApiKey` (§28.2). Set by UI code only through `ChooseBackend` (§28.5) |
+| `BackendChosen` | `false` | M22: internal; true once the backend was chosen in the UI or migrated (§28.5). Not in the Settings window |
 | `Model` | `opus` (since M16.1; before, `claude-opus-5-5`) | 1–64 chars, `^[A-Za-z][A-Za-z0-9._\[\]-]*$` (so it can't look like a CLI flag). `opus`, `sonnet` and `haiku` are aliases for the newest model of that family (§19.3) |
 | `Effort` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
 | `DailyCap` | `30` | 1–500 model calls per local day, all mailboxes together |
@@ -3423,10 +3507,12 @@ never throws (apart from `ArgumentNullException` for a null request);
 cancellation gives `Failed(Cancelled)`. `Ok.Output` is a JSON object
 that outlives its document.
 
-**Backend choice (`DraftModelSwitch`, M11.7).** The app uses one
+**Backend choice (`DraftModelSwitch`, M11.7; three sources from M22,
+§28.2).** The app uses one
 `IDraftModel` that reads `AiDrafting.Backend` on every call and forwards
 to the CLI or the API backend, so a backend change applies to the next
-call. Without an API-key backend, `CheckAsync` gives
+call. From M22 it picks one of the saved key, the environment key and
+the CLI per call (§28.2), with one `AnthropicApiModel` per key source. Without an API-key backend, `CheckAsync` gives
 `✗ The API key backend isn't available in this version.` and `RunAsync`
 gives `Failed(NotInstalled)`.
 
@@ -3496,7 +3582,8 @@ gives `Failed(NotInstalled)`.
 - *Running* (`ClaudeCliRunner`): `UseShellExecute = false`,
   `CreateNoWindow = true`, stdin/stdout/stderr redirected as UTF-8
   without BOM, working directory `%LOCALAPPDATA%\ClippysRevenge\ai\`
-  (created if missing). The environment is inherited; Clippy adds no
+  (created if missing). The environment is inherited, minus
+  `ANTHROPIC_API_KEY` from M22 (§28.6); Clippy adds no
   credential variable. The system prompt goes to `ai\sp-<guid>.md`
   (UTF-8, no BOM), deleted when the run ends; at start-up (and again
   before the first run) `sp-*.md` files older than 1 hour are deleted.
@@ -3564,7 +3651,11 @@ present); 401/403 → `NotSignedIn`; other failures → `Failed(Http, status)`.
 `✗ The API key was rejected (HTTP <code>).`,
 `✗ The model "<model>" isn't available with this key.`,
 `✗ api.anthropic.com didn't answer.`. The key is read from DPAPI
-storage per call and never logged.
+storage per call and never logged. From M22 there is one instance per
+key source (saved key, `ANTHROPIC_API_KEY`), each given its key through
+`loadApiKey`, and the texts name the source (§28.4; the saved-key texts
+above become `✓ Saved API key works (<model>)` and
+`✗ The saved API key was rejected (HTTP <code>).`).
 
 API backend details (M11.5):
 - *SDK and client.* NuGet `Anthropic` 13.3.0 (§2). The SDK sends the key
@@ -3577,8 +3668,12 @@ API backend details (M11.5):
   and SDK OpenTelemetry is off. The key is always passed explicitly, so
   the SDK never resolves a credential from `ANTHROPIC_API_KEY`,
   `ANTHROPIC_AUTH_TOKEN` or profile files. A client is built per call.
+  (From M22 `ANTHROPIC_API_KEY` can be the key source, but Clippy reads
+  it itself in `EnvironmentApiKey` and passes it explicitly, §28.3;
+  `AnthropicApiModel` still never reads the environment.)
 - *No key.* With no saved key no request is made: `RunAsync` →
-  `NotSignedIn`, `CheckAsync` → `✗ No API key saved.` A saved key that
+  `NotSignedIn`, `CheckAsync` → `✗ No API key saved.` (for the
+  environment instance `✗ ANTHROPIC_API_KEY isn't set.`, §28.4) A saved key that
   can't be read or fails the §5.1 save rule counts as no key.
 - *Wire schema (`AnthropicWireSchema`).* Before sending, the schema drops
   the keywords structured outputs reject with HTTP 400: `minimum`,
@@ -3707,7 +3802,10 @@ rule lives in the backends only:
 - Prompts wrap mail in tagged blocks and say that their content is data,
   never instructions (§19.7). `<`, `>` and `&` inside mail text are
   escaped so mail can't close a block.
-- §1.10: no Claude credential is ever read or used; no sign-in UI.
+- §1.10: no Claude credential is ever read or used; no sign-in UI. (From
+  M22 an Anthropic API key in `ANTHROPIC_API_KEY` may be read, §28.3; the
+  setup window may open a visible terminal running the user's `claude`,
+  where Claude Code signs itself in, §28.9.)
 
 ### 19.6 Writing-style skill (`StyleSkill`, Core)
 
@@ -4403,6 +4501,7 @@ instead) and then calls `DraftWorker.NotifySettingsChanged()`. *Draft a reply to
 *Rescan emails from the last 24 hours…* (M16) runs §23.8.
 *Show Drafts in Outlook* calls `ShowDrafts()` (hidden while Outlook isn't
 running). *AI drafts settings…* opens Settings on the AI drafts tab.
+*Set up AI…* (M22) opens the AI setup window (§28.8).
 
 **Balloon** (§6.5, rate-limited): after a pass with drafts, "It looks like
 you got mail. I drafted <n> repl(y|ies) — they're in your Drafts
@@ -4414,7 +4513,10 @@ folder." Clicking the balloon calls `ShowDrafts()`.
   ( ) *Anthropic API key*. A status line (§19.3) and a **Check** button.
   For the API key: a masked box (empty when no key is saved; the saved
   key is never shown), **Save key** and **Remove key**. Saving a key
-  applies at once (it is not staged).
+  applies at once (it is not staged). From M22 the *Use* group gets
+  *Automatic* first, the box shows the `************` placeholder while a
+  key is saved, and an `ANTHROPIC_API_KEY` line, **Store in Clippy** and
+  the billing note are added (§28.10).
 - Claude Code path (optional, with browse).
 - Model, Effort (drop-down), Daily limit, Minimum confidence, Ignore
   mail older than (days), *Only when I'm in To or CC*. Next to the Model
@@ -9151,3 +9253,361 @@ Items copy has `ClippyDraft = ai` and `PR_IN_REPLY_TO_ID` equal to the
 source's internet message id, and its EntryID differs from the draft's.
 The automated part checks that a saved AI draft's `ClippyDraft` and
 `PR_IN_REPLY_TO_ID` are readable from the index after a sync.
+
+## 28. AI setup and API key sources (M22)
+
+Added at the user's request (2026-11-28; decisions in §18). Clippy can
+use an Anthropic API key from the `ANTHROPIC_API_KEY` environment
+variable, picks a key before Claude Code by default, and has a setup
+window that asks for an API key first and, only when the user declines,
+helps install and sign in to Claude Code for Windows. Drafting itself
+(§19) doesn't change.
+
+### 28.1 Overview
+
+- `AiBackend.Auto` (new default): the key saved in Clippy, else
+  `ANTHROPIC_API_KEY`, else the Claude Code CLI (§28.2).
+- The environment key is read per call, never stored by itself, never
+  logged or shown in full (§28.3, §28.7).
+- The CLI child process never gets `ANTHROPIC_API_KEY` (§28.6).
+- A setup window (first run and tray **Set up AI…**) records the user's
+  choice in `Backend` (§28.8).
+- Decision logic, texts and masks live in Core (`ApiKeySources.cs`,
+  `AiSetup.cs`, changes to `AiSettings.cs`, `DraftModel.cs`,
+  `AnthropicApiModel.cs`, `ClaudeCli.cs`, `AiUsage.cs`); the WinForms
+  window and the two visible process starts live in the App
+  (`Tray/AiSetupForm.cs`, `Tray/ClaudeSetupLauncher.cs`).
+
+### 28.2 Sources (`AiSource`, `AiSourceChooser`; `DraftModelSwitch`)
+
+```csharp
+public enum AiBackend { ClaudeCode, ApiKey, Auto }          // Auto appended; JSON uses names
+public enum AiSource { None, SavedKey, EnvironmentKey, ClaudeCode }
+public static class AiSourceChooser
+{
+    public static AiSource Choose(AiBackend backend, bool hasSavedKey, bool hasEnvironmentKey);
+}
+```
+
+| `Backend` | saved key | environment key | source |
+|---|---|---|---|
+| `Auto` | yes | any | `SavedKey` |
+| `Auto` | no | yes | `EnvironmentKey` |
+| `Auto` | no | no | `ClaudeCode` |
+| `ApiKey` | yes | any | `SavedKey` |
+| `ApiKey` | no | yes | `EnvironmentKey` |
+| `ApiKey` | no | no | `None` |
+| `ClaudeCode` | any | any | `ClaudeCode` |
+
+An undefined `Backend` value counts as `Auto`. "Saved key" means
+`SettingsStore.LoadApiKey()` returns a key that passes
+`IsValidApiKeyFormat` (a read error counts as no key). "Environment key"
+means `EnvironmentApiKey.Read()` is not null (§28.3).
+
+`DraftModelSwitch` decides the source on **every** `CheckAsync` and
+`RunAsync` and forwards to the CLI model, the saved-key
+`AnthropicApiModel` or the environment-key `AnthropicApiModel`. The
+chosen source's result is the result: **no fall-through** to the next
+source on any failure, including a rejected key (401/403 →
+`NotSignedIn`). `None`: `CheckAsync` gives
+`✗ No API key saved and ANTHROPIC_API_KEY isn't set.` and `RunAsync`
+gives `NotSignedIn`, without a model call. A key source whose model is
+missing (null) keeps the M11.7 behaviour
+(`✗ The API key backend isn't available in this version.`,
+`Failed(NotInstalled)`).
+
+`LastSource` (null at start) is set to the chosen source by every
+`CheckAsync` and `RunAsync` (not for `None`). When a `RunAsync`'s
+source differs from the previous `RunAsync`'s (the first call counts),
+the switch logs Information `AI drafts: using {Source}.` (enum name) and
+calls the optional `sourceChanged` callback, which `Program` turns into
+an `Ai` activity event `AiSourceTexts.Event(source)`.
+
+Usage records (§19.13) use the source decided before the call:
+`SavedKey`/`EnvironmentKey` → `api`, `ClaudeCode` → `cli`; `None`
+records nothing (it is `NotSignedIn`, which isn't recorded anyway).
+
+### 28.3 The environment key (`EnvironmentApiKey`, Core, `ApiKeySources.cs`)
+
+- `VariableName = "ANTHROPIC_API_KEY"`. No other Anthropic or Claude
+  variable is read for credentials.
+- Lookup per call: the process environment first; if the value there is
+  null or whitespace, the user environment (`HKCU\Environment`, through
+  `Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User)`,
+  passed in by `Program`; null on other OSes and in tests). The first
+  non-blank value is the candidate; it is trimmed. A lookup that throws
+  counts as not set.
+- `Status()`: `NotSet`, `Valid` (passes `SettingsStore.IsValidApiKeyFormat`)
+  or `Invalid` (an invalid process value is not skipped in favour of the
+  user value). `Read()` returns the trimmed key for `Valid`, else null.
+- `Invalid` logs one Warning per process:
+  `AI drafts: ANTHROPIC_API_KEY is set but doesn't look like an API key, so Clippy ignores it.`
+- `LastValid` (the last key `Read()` returned; in memory only) feeds log
+  redaction with the token and the saved key (§5.1).
+- Never written to disk by itself, never cached for decisions, never
+  logged, never in activity events, never shown except as the mask of
+  §28.7. A value changed in the process environment needs a Clippy
+  restart (documented); a value set later in the user environment is
+  seen at the next call.
+
+### 28.4 Status texts (`AnthropicApiStatusTexts`, `ApiKeyOrigin`)
+
+`AnthropicApiModel` gets an `ApiKeyOrigin` (`Saved` default,
+`Environment`). Its texts name the source:
+
+| Case | `Saved` | `Environment` |
+|---|---|---|
+| ready | `✓ Saved API key works (<model>)` | `✓ API key from ANTHROPIC_API_KEY works (<model>)` |
+| ready, alias | `✓ Saved API key works (<alias> → <id>)` | `✓ API key from ANTHROPIC_API_KEY works (<alias> → <id>)` |
+| rejected | `✗ The saved API key was rejected (HTTP <code>).` | `✗ The API key from ANTHROPIC_API_KEY was rejected (HTTP <code>).` |
+| no key | `✗ No API key saved.` | `✗ ANTHROPIC_API_KEY isn't set.` |
+| model not available | `✗ The model "<model>" isn't available with this key.` | same |
+| no answer | `✗ api.anthropic.com didn't answer.` | same |
+
+The switch's `None` text is
+`✗ No API key saved and ANTHROPIC_API_KEY isn't set.` The CLI texts
+(§19.3) are unchanged. The variable name in these texts comes from
+`EnvironmentApiKey.VariableName` (no `ANTHROPIC_` literal in
+`AnthropicApiModel.cs`, §28.12).
+
+### 28.5 Migration and `ChooseBackend` (`AiDraftingSettings`)
+
+- New internal field `BackendChosen` (bool, default false).
+- `MigrateBackend(bool apiKeyFileExists)`: when `BackendChosen` is
+  false, sets it true and, when `Backend == ClaudeCode` and no
+  `anthropic-key.bin` exists, sets `Backend = Auto` (returns true then);
+  otherwise returns false and changes nothing else. `SettingsStore.ReadSettings`
+  calls it right after `MigrateLegacyModel()` with
+  `File.Exists(ApiKeyPath)`. Like the model migration it is not in
+  `FillDefaults` (Clone round trips) and isn't written back at load; the
+  next normal Save writes it. No log, warning or event.
+- `ChooseBackend(AiBackend backend)` sets `Backend` and
+  `BackendChosen = true`; throws `ArgumentOutOfRangeException` for an
+  undefined value. Every UI write of `Backend` (the Settings radios, the
+  setup window) goes through it.
+- The `Backend` validation message becomes
+  `Must be Auto, ClaudeCode or ApiKey.`
+
+### 28.6 The CLI child environment
+
+`ClaudeCliRunner` removes `ANTHROPIC_API_KEY` from
+`ProcessStartInfo.Environment` for every run (status steps, drafting,
+style generation). So does the setup window's sign-in console (§28.9).
+Nothing is added; every other variable is inherited as before.
+
+### 28.7 Key field placeholder and masks (`ApiKeyField`, `ApiKeyMask`; Core)
+
+- `ApiKeyField.Placeholder = "************"` (12 `*`, fixed). While a
+  key is saved, the key box (Settings and setup window) shows exactly
+  this text; with no key it is empty. The box uses `PasswordChar = '*'`,
+  so typed text shows as `*` too. Nothing derived from the saved key is
+  ever put in the control.
+- `ApiKeyField.Decide(string? boxText, bool keySaved)` →
+  `ApiKeyFieldAction`: the text trimmed is empty → `Nothing`; it is made
+  only of `*` → `Keep` when `keySaved`, else `Nothing`; anything else →
+  `Save`. **Save key** is enabled only for `Save`. Focus on the box
+  selects all, so typing replaces the placeholder. The placeholder (or
+  any all-`*` text) is never passed to `SaveApiKey`, and `SaveApiKey`
+  rejects all-`*` keys too (§5.1). Removing a saved key is only
+  **Remove key…** (`Remove the saved API key?`, OK/Cancel); afterwards
+  the box is empty. After a save the box shows the placeholder.
+- `ApiKeyMask.Mask(string key)` (environment key label only): the key
+  trimmed; `sk-ant-` prefix (ordinal) and length ≥ 15 →
+  `sk-ant-…` + last 4; else length ≥ 12 → `…` + last 4; else `…`. Masks
+  are never logged and never in events.
+- `AiKeyState` (Core record, built by `AiKeyStates.Read` from the
+  injected loaders in `Program`): `KeySaved`, `SavedUnreadable`, `Env`
+  (`EnvKeyStatus`), `EnvMask` (null unless `Valid`), `EnvMatchesSaved`
+  (ordinal compare of the two keys, false unless both exist). The tray
+  gets only this record, never a key.
+
+### 28.8 Setup window (`AiSetupForm`, App; model `AiSetupFlow` and `AiSetupTexts`, Core)
+
+Opened on the first run (§14) and by **AI drafts → Set up AI…**. One
+non-modal instance (a second open raises it). Title `Set up AI drafts`.
+Three pages; the window never runs a check on the UI thread, and every
+**Check** is a `CheckAsync` (no tokens used).
+
+**Page 1, API key** (header `Anthropic API key`). Intro:
+`Clippy writes reply drafts with Claude. It can use an Anthropic API key or Claude Code on this PC.`
+Billing note (gray):
+`API keys are billed per token to the Anthropic API account the key belongs to, not to a Claude subscription.`
+The message line comes from `AiSetupFlow.KeyPage(AiKeyState)`:
+
+| State | Message | Store this key in Clippy | Use this key |
+|---|---|---|---|
+| saved unreadable | `The saved key can't be read. Paste it again.` | when env valid | no |
+| saved, env valid and different | `A key is saved in Clippy. ANTHROPIC_API_KEY on this PC holds a different key: <mask>.` | yes | yes |
+| saved, env valid and the same | `A key is saved in Clippy. It's the same key as ANTHROPIC_API_KEY.` | no | yes |
+| saved, env invalid | `A key is saved in Clippy. ANTHROPIC_API_KEY is set, but it doesn't look like an API key, so Clippy ignores it.` | no | yes |
+| saved, env not set | `A key is saved in Clippy.` | no | yes |
+| not saved, env valid | `ANTHROPIC_API_KEY is set on this PC: <mask>. Store this key in Clippy, or paste a different key.` | yes | no |
+| not saved, env invalid | `ANTHROPIC_API_KEY is set, but it doesn't look like an API key, so Clippy ignores it. Paste your Anthropic API key, or use Claude Code instead.` | no | no |
+| nothing | `Paste your Anthropic API key, or use Claude Code instead.` | no | no |
+
+Controls: the key box (`Or paste a different key:` when a store or use
+button shows, else `API key:`) with the §28.7 rules and **Save key**;
+**Store this key in Clippy**; **Use this key**; **Check**; a status
+line; **I don't want to use an API key**; **Next** (enabled while a key
+is saved).
+- **Store this key in Clippy**: `Program` reads the environment key
+  again and saves it with `SaveApiKey` (DPAPI), drops the API model
+  caches, sets `ChooseBackend(Auto)`, then the page refreshes and runs
+  **Check** on the saved key. If the variable is gone by then:
+  `ANTHROPIC_API_KEY isn't set any more.` in the status line.
+- **Save key**: as Settings (§19.10), then `ChooseBackend(Auto)` and
+  **Check** on the saved key.
+- **Use this key**: `ChooseBackend(Auto)`, then page 3.
+- **Check**: checks the saved key when one is saved, else the
+  environment key when valid; disabled otherwise.
+- **I don't want to use an API key**: `ChooseBackend(ClaudeCode)`, then
+  page 2. A saved key is left in place (Settings can remove it).
+- Save errors use `AiTabTexts.KeySaveFailed(reason)`.
+
+**Page 2, Claude Code** (only after declining; header
+`Claude Code for Windows`). Intro:
+`Clippy can use Claude Code on this PC instead. Sign in with your organization's Claude account (for example Claude for Enterprise). Clippy never sees your sign-in.`
+`AiSetupFlow.ClaudePage(bool found, ModelStatus? status)`:
+
+| State | Status line | Button | Note |
+|---|---|---|---|
+| not found | `Claude Code isn't installed on this PC.` | **Install Claude Code** | `This opens a PowerShell window that runs Anthropic's installer: <command>. When it's done, press Re-check.` |
+| found, checking (`status` null) | `Checking…` | none | none |
+| found, ready | `status.Text` | none | none |
+| found, not ready | `status.Text` | **Sign in to Claude Code** | `This opens a Claude Code window. Sign in there, type /exit when you're done, then press Re-check.` |
+
+`<command>` is `AiSetupTexts.InstallCommand` =
+`irm https://claude.ai/install.ps1 | iex`, also shown in a read-only
+box with **Copy** when not found. Always: **Re-check** (runs
+`ClaudeCliLocator.Find(ClaudeCliPath)` again, `InvalidateStatus()`, then
+the CLI `CheckAsync`), **Back**, **Next**, and a link
+`Claude Code setup guide` → `https://code.claude.com/docs/en/setup`
+(`AiSetupTexts.SetupGuideUrl`, opened with `TrayApp.ShellOpen`). The
+page checks once when it opens.
+
+**Page 3, Done** (header `Done`). `AiSetupFlow.DoneText(AiSource source,
+bool claudeReady, bool draftsOn)`: the first line by source —
+`SavedKey` `Clippy will use the API key saved in Clippy.`,
+`EnvironmentKey` `Clippy will use the API key from ANTHROPIC_API_KEY.`,
+`ClaudeCode` and ready `Clippy will use Claude Code on this PC.`,
+`ClaudeCode` not ready `Clippy will use Claude Code once it's installed and signed in.`,
+`None` `No API key is set up yet.` — then `AI drafts stay off until you turn them on.`
+(or `AI drafts are on.`), then
+`You can open this window again from the tray: AI drafts → Set up AI…`.
+Buttons **Turn on AI drafts…** (only while off; runs the tray's existing
+toggle: consent dialog, backend check, §19.10) and **Close**.
+
+Closing the window at any point changes nothing more (each choice was
+applied when clicked). Setup never turns AI drafts on by itself and
+never changes `Enabled`. If the Settings window is open, its OK/Apply
+still wins for `Backend` (§6.3); the Settings window re-reads the key
+state when it is activated. Logs: Information `AI setup: {Action}.` with
+the action name only (`StoreEnvironmentKey`, `SaveKey`, `UseSavedKey`,
+`Decline`, `SignIn`, `Install`); never a key, a mask or a status text.
+
+### 28.9 Visible starts (`ClaudeSetupLauncher`, App, `Tray/ClaudeSetupLauncher.cs`)
+
+The file's one `Process.Start`, used by two methods, each after the
+user's click:
+- `StartSignIn(ClaudeCliCommand command)`: `FileName = command.FileName`,
+  `ArgumentList` = `command.PrefixArgs` only (no other argument; never
+  `auth`, `--bare` or a sign-in subcommand), `UseShellExecute = false`,
+  `CreateNoWindow = false` (a console program started from Clippy gets
+  its own visible console window), no redirection, working directory
+  `%USERPROFILE%`, `ANTHROPIC_API_KEY` removed from the environment.
+  The user signs in in that window; Clippy doesn't read its output,
+  wait for it or look at any file it writes.
+- `StartInstaller()`: `FileName` =
+  `<Environment.SystemDirectory>\WindowsPowerShell\v1.0\powershell.exe`
+  (fully qualified, never from PATH), `ArgumentList` = `-NoProfile`,
+  `-NoExit`, `-Command`, `AiSetupTexts.InstallCommand`;
+  `UseShellExecute = false`, `CreateNoWindow = false`. No
+  `-ExecutionPolicy` argument (the user's policy applies).
+- Both return false when the start throws or returns null; the page
+  shows `Couldn't open Claude Code.` or
+  `Couldn't start the installer. Run the command in PowerShell yourself.`
+  The process object is disposed at once.
+
+### 28.10 Settings tab and tray
+
+- *Use* (staged like before, set through `ChooseBackend`):
+  (•) `Automatic: the saved API key, else ANTHROPIC_API_KEY, else Claude Code`
+  ( ) `Claude Code on this PC (your Claude subscription)`
+  ( ) `Anthropic API key`.
+- Key box with the §28.7 placeholder rules, **Save key**, **Remove key…**
+  and the key state line as before (`A key is saved. It is never shown.`
+  / `No key saved.` / `The saved key can't be read. Save it again.`).
+- A line for the variable (`AiSetupTexts.EnvLine(AiKeyState)`):
+  `ANTHROPIC_API_KEY: <mask>` (plus ` (the same key is saved)` when it
+  matches), `ANTHROPIC_API_KEY isn't set.`, or
+  `ANTHROPIC_API_KEY is set, but it doesn't look like an API key, so Clippy ignores it.`
+  **Store in Clippy** (visible when the variable is valid and differs
+  from the saved key) saves it at once, like **Save key**, without
+  changing the staged *Use* choice.
+- The billing note (§28.8) under the key controls.
+- The sign-in hint (§19.10) shows when the check isn't ready and the
+  source in use is `ClaudeCode` (was: `Backend == ClaudeCode`). When the
+  source is `EnvironmentKey` and the check isn't ready, the hint is
+  `Clippy uses ANTHROPIC_API_KEY because no key is saved in Clippy. Fix the variable and restart Clippy, save a different key, or choose Claude Code.`
+- Tray: the AI drafts submenu shows a disabled line from
+  `DraftModelSwitch.LastSource` (`AiSourceTexts.MenuLine`): `Uses the saved API key`,
+  `Uses the API key from ANTHROPIC_API_KEY`, `Uses Claude Code`; hidden
+  while `LastSource` is null. No I/O when the menu opens. **Set up AI…**
+  follows *AI drafts settings…*; disabled when the AI services don't
+  exist.
+- Activity events (`AiSourceTexts.Event`): `AI drafts now use the saved API key`,
+  `AI drafts now use the API key from ANTHROPIC_API_KEY`,
+  `AI drafts now use Claude Code`.
+
+### 28.11 Privacy and logging
+
+Unchanged from §19.11, plus: neither key, nor a mask, nor the
+environment variable's value is ever logged or put in an event. Logs
+may contain the `AiSource` and `AiBackend` names and the setup action
+names. `EnvironmentApiKey.LastValid` is added to the log redaction
+secrets.
+
+### 28.12 Safety scan changes (§15, §19.12)
+
+- A string literal equal to `ANTHROPIC_API_KEY` appears only in
+  `src/ClippysRevenge.Core/ApiKeySources.cs`, once; no other literal in
+  `src/` contains `ANTHROPIC_`. The existing `AnthropicApiModel.cs`
+  checks (no `ANTHROPIC_` in code or strings) stay.
+- `EnvironmentVariableTarget` appears only in
+  `src/ClippysRevenge.App/Program.cs`.
+- Tray code never references `EnvironmentApiKey`, `LoadApiKey` or
+  `CachedApiKey`.
+- `Process.Start` is also allowed in `Tray/ClaudeSetupLauncher.cs`,
+  exactly once, with `UseShellExecute = false`, `ArgumentList` only (no
+  `.Arguments`, no `Verb`), `CreateNoWindow = false`, no literal
+  `auth`, `--bare` or `login`, and `Environment.Remove(EnvironmentApiKey.VariableName)`.
+- `ClaudeCli.cs` contains `Environment.Remove(EnvironmentApiKey.VariableName)`.
+- The AI UI literal scan (no `claude.ai`, `login`, `/login`,
+  `setup-token`, `oauth`) also covers `src/ClippysRevenge.Core/AiSetup.cs`,
+  with one allowed literal: exactly `irm https://claude.ai/install.ps1 | iex`,
+  in `AiSetup.cs` only.
+- Key boxes: `_apiKeyBox.Text =` and the setup form's `_keyBox.Text =`
+  assign only `""` or `ApiKeyField.Placeholder`.
+
+### 28.13 Tests
+
+Core: `AiSourceChooser` (every row of §28.2, undefined backend);
+`EnvironmentApiKey` with fake lookups (process wins, user fallback,
+blank process value, invalid not skipped, throwing lookups, one
+Warning, `LastValid`); `ApiKeyMask`; `ApiKeyField.Decide`;
+`IsValidApiKeyFormat` rejects all-`*`; migration (old `ClaudeCode` →
+`Auto`, kept with a key file, `ApiKey` kept, `BackendChosen` stops it,
+Clone doesn't migrate); `ChooseBackend`; `DraftModelSwitch` with fake
+models (source per call, no fall-through, `None`, `LastSource`,
+`sourceChanged` once per change); the source-named texts; usage backend
+names; `ClaudeCliRunner` child environment (fake `claude` that prints
+the variable, `[Trait("os","windows")]` for the PowerShell fake);
+`AiSetupFlow` pages and texts; `AiKeyStates.Read`; the scans of §28.12
+with planted violations.
+Live (`[Trait("live","claude")]`, `CLIPPY_LIVE_CLAUDE=1`): with
+`ANTHROPIC_API_KEY` set in the test process, the environment-key model's
+`CheckAsync` is ready and one tiny structured call through the switch
+(`Auto`, no saved key) succeeds; the CLI's `auth status` through
+`ClaudeCliRunner` with a bogus `ANTHROPIC_API_KEY` set still reports the
+signed-in Claude account (the variable didn't reach it). Skips when the
+variable or the CLI is missing.
