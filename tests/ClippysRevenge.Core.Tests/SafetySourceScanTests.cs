@@ -370,6 +370,8 @@ public class SafetySourceScanTests
         Assert.DoesNotMatch(@"\bDllImport\b|\bLibraryImport\b", f.Code);
     }
 
+    private static readonly Regex KeyBoxRhs = new(@"\G\s*(""""\s*;|ApiKeyField\s*\.\s*(Placeholder\s*;|TextFor\s*\())");
+
     [Fact]
     public void AiUi_NeverSignsInAndNeverShowsTheKey()
     {
@@ -396,14 +398,18 @@ public class SafetySourceScanTests
         AssertNone(bad, "AI UI strings must never mention a sign-in (claude.ai, login, setup-token, oauth).");
 
         var trayFiles = ui.Where(f => f.Rel.StartsWith(TrayDir, StringComparison.Ordinal)).ToList();
-        AssertNone(trayFiles.Where(f => Regex.IsMatch(f.Code, @"\bLoadApiKey\b|\bCachedApiKey\b")).Select(f => f.Rel).ToList(),
-            "Tray code never reads the API key: only Program calls LoadApiKey.");
+        AssertNone(trayFiles.Where(f => Regex.IsMatch(f.Code, @"\bLoadApiKey\b|\bCachedApiKey\b|\bEnvironmentApiKey\b")).Select(f => f.Rel).ToList(),
+            "Tray code never reads the API key: only Program calls LoadApiKey and EnvironmentApiKey.");
 
         var form = trayFiles.Where(f => f.Rel.StartsWith(TrayDir + "SettingsForm", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(form);
         foreach (var f in form)
             foreach (Match m in Regex.Matches(f.Code, @"_apiKeyBox\s*\.\s*Text\s*=(?!=)"))
-                Assert.Matches(@"\G\s*""""\s*;", f.Code[(m.Index + m.Length)..]);
+                Assert.Matches(KeyBoxRhs, f.Code[(m.Index + m.Length)..]);
+        Assert.DoesNotMatch(KeyBoxRhs, " key;");
+        Assert.Matches(KeyBoxRhs, " \"\";");
+        Assert.Matches(KeyBoxRhs, " ApiKeyField.Placeholder;");
+        Assert.Matches(KeyBoxRhs, " ApiKeyField.TextFor(saved);");
         Assert.Contains(form, f => Regex.IsMatch(f.Code, @"_apiKeyBox\s*\.\s*Text\s*=(?!=)"));
 
         AssertNone(trayFiles.Where(f => Regex.IsMatch(f.Code, @"_status\.Text\s*=[^;]*_apiKeyBox|Log\w*\([^;]*_apiKeyBox"))
@@ -942,6 +948,15 @@ public class SafetySourceScanTests
         AssertNone(Find(x => x.Code, EnvTargetRegex.ToString(), x => x.Rel == ProgramFile),
             "EnvironmentVariableTarget may only appear in Program.cs.");
         Assert.Matches(EnvTargetRegex, "Environment.GetEnvironmentVariable(n, EnvironmentVariableTarget.User)");
+        Assert.Matches(EnvTargetRegex, Scan.Value.Files.Single(x => x.Rel == ProgramFile).Code);
+    }
+
+    [Fact]
+    public void Program_LogSecrets_IncludeEnvironmentKey()
+    {
+        var code = Scan.Value.Files.Single(x => x.Rel == ProgramFile).Code;
+        Assert.Matches(@"Secrets\s*=[^;]*LastValid", code);
+        Assert.DoesNotMatch(@"Secrets\s*=[^;]*LastValid", "Secrets = () => [tokens.Current, store.CachedApiKey];");
     }
 
     [Fact]

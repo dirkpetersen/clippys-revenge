@@ -8,26 +8,33 @@ namespace ClippysRevenge.App.Tray;
 /// <summary>What the AI drafts tab needs from the app (SPEC 19.10). Built by Program only.</summary>
 internal sealed record AiSettingsServices(
     AiDraftingToggler Toggler,
-    Func<bool> HasApiKey,                 // () => store.LoadApiKey() is not null
+    Func<bool> HasApiKey,                 // Program's HasSavedKey: a valid saved key exists
     Action<string?> SaveApiKey,           // store.SaveApiKey: Program's single SettingsStore
     Action<string> ShellOpen,             // TrayApp.ShellOpen
     AiStatusChecker? Checker = null,      // null when the index failed to open
     StyleSkill? Style = null,
     Func<CancellationToken, Task<Recipient?>>? Owner = null,
     Func<AiDraftsToday>? Today = null,
-    FactsEditor? Facts = null);          // the facts status line (SPEC 25.2); null hides it
+    FactsEditor? Facts = null,           // the facts status line (SPEC 25.2); null hides it
+    Func<AiKeyState>? KeyState = null,   // AiKeyStates.Read(store.LoadApiKey, envKey); never holds a key
+    Action? StoreEnvironmentKey = null,  // Program reads and saves the variable's key itself; throws InvalidOperationException(EnvGone)
+    Func<AiSource?>? CurrentSource = null);   // () => switch.LastSource
 
 /// <summary>The AI drafts tab (SPEC 19.10). Edits the staged draft; consent and API key changes apply at once.</summary>
 internal sealed partial class SettingsForm
 {
     private readonly CheckBox _aiEnabled = new() { Text = AiTabTexts.EnableText };
+    private readonly RadioButton _aiUseAuto = new() { Text = AiTabTexts.UseAuto };
     private readonly RadioButton _aiUseCli = new() { Text = AiTabTexts.UseClaudeCode };
     private readonly RadioButton _aiUseKey = new() { Text = AiTabTexts.UseApiKey };
     private readonly Label _aiStatus = new() { AutoEllipsis = true };
     private readonly Button _aiCheck = new() { Text = "Check" };
     private readonly Label _aiCheckNote = new() { ForeColor = SystemColors.GrayText };
     private readonly Label _aiHint = new() { ForeColor = SystemColors.GrayText };
-    private readonly TextBox _apiKeyBox = new() { UseSystemPasswordChar = true };
+    private readonly TextBox _apiKeyBox = new() { PasswordChar = '*' };
+    private readonly Label _aiEnvLine = new() { AutoEllipsis = true };
+    private readonly Button _aiEnvStore = new() { Text = AiSetupTexts.StoreInClippyButton, Visible = false };
+    private readonly Label _aiBilling = new() { Text = AiSetupTexts.BillingNote, ForeColor = SystemColors.GrayText, AutoSize = false };
     private readonly Button _aiKeySave = new() { Text = "Save key", Enabled = false };
     private readonly Button _aiKeyRemove = new() { Text = "Remove key…", Enabled = false };
     private readonly Label _aiKeyState = new();
@@ -61,7 +68,7 @@ internal sealed partial class SettingsForm
 
     private IReadOnlyList<AiMailboxChoice> _aiChoices = [];
     private TextViewForm? _aiTextView;
-    private bool _aiChecked, _aiChecking, _aiBusyRegen;
+    private bool _aiChecked, _aiChecking, _aiBusyRegen, _keySaved;
     private int _aiTodayGen;
 
     private AiDraftingSettings AiDraft => _editor.Draft.AiDrafting;
@@ -75,71 +82,75 @@ internal sealed partial class SettingsForm
 
         Put(p, _aiEnabled, 8, 8, 620, 24);
         Lbl(p, AiTabTexts.UseLabel, 8, 38, 44);
-        Put(p, _aiUseCli, 56, 38, 560, 24);
-        Put(p, _aiUseKey, 56, 62, 560, 24);
-        Put(p, _aiStatus, 8, 94, 520, 22);
-        Put(p, _aiCheck, 536, 91, 80, 26);
-        Put(p, _aiCheckNote, 8, 118, 620, 18);
-        Put(p, _aiHint, 8, 138, 620, 34);
+        Put(p, _aiUseAuto, 56, 38, 560, 24);
+        Put(p, _aiUseCli, 56, 62, 560, 24);
+        Put(p, _aiUseKey, 56, 86, 560, 24);
+        Put(p, _aiStatus, 8, 118, 520, 22);
+        Put(p, _aiCheck, 536, 115, 80, 26);
+        Put(p, _aiCheckNote, 8, 142, 620, 18);
+        Put(p, _aiHint, 8, 162, 620, 34);
 
-        Lbl(p, "API key", 8, 178, 80);
-        Put(p, _apiKeyBox, 96, 178, 260, 24);
-        Put(p, _aiKeySave, 362, 177, 80, 26);
-        Put(p, _aiKeyRemove, 448, 177, 100, 26);
-        Put(p, _aiKeyState, 96, 208, 520, 20);
+        Lbl(p, "API key", 8, 202, 80);
+        Put(p, _apiKeyBox, 96, 202, 260, 24);
+        Put(p, _aiKeySave, 362, 201, 80, 26);
+        Put(p, _aiKeyRemove, 448, 201, 100, 26);
+        Put(p, _aiKeyState, 96, 232, 520, 20);
+        Put(p, _aiEnvLine, 96, 256, 410, 20);
+        Put(p, _aiEnvStore, 512, 254, 104, 26);
+        Put(p, _aiBilling, 96, 282, 520, 34);
 
-        Lbl(p, "Claude Code path (optional)", 8, 236, 240);
-        Put(p, _aiCliPath, 8, 262, 500, 24);
-        Put(p, _aiCliBrowse, 516, 261, 80, 26);
+        Lbl(p, "Claude Code path (optional)", 8, 322, 240);
+        Put(p, _aiCliPath, 8, 348, 500, 24);
+        Put(p, _aiCliBrowse, 516, 347, 80, 26);
 
-        Lbl(p, "Model", 8, 298, 120);
-        Put(p, _aiModel, 140, 298, 120, 24);
-        Put(p, _aiModelHint, 266, 302, 90, 20);
-        Lbl(p, "Effort", 360, 298, 60);
-        Put(p, _aiEffort, 424, 298, 100, 24);
+        Lbl(p, "Model", 8, 384, 120);
+        Put(p, _aiModel, 140, 384, 120, 24);
+        Put(p, _aiModelHint, 266, 388, 90, 20);
+        Lbl(p, "Effort", 360, 384, 60);
+        Put(p, _aiEffort, 424, 384, 100, 24);
 
-        Lbl(p, "Daily limit (Claude calls)", 8, 330, 170);
-        Put(p, _aiCap, 180, 330, 60, 24);
-        Lbl(p, "Minimum confidence (0–1)", 270, 330, 170);
-        Put(p, _aiMinConf, 444, 330, 60, 24);
+        Lbl(p, "Daily limit (Claude calls)", 8, 416, 170);
+        Put(p, _aiCap, 180, 416, 60, 24);
+        Lbl(p, "Minimum confidence (0–1)", 270, 416, 170);
+        Put(p, _aiMinConf, 444, 416, 60, 24);
 
-        Lbl(p, "Ignore mail older than (days)", 8, 362, 170);
-        Put(p, _aiMaxAge, 180, 362, 60, 24);
-        Put(p, _aiDirect, 270, 362, 300, 24);
+        Lbl(p, "Ignore mail older than (days)", 8, 448, 170);
+        Put(p, _aiMaxAge, 180, 448, 60, 24);
+        Put(p, _aiDirect, 270, 448, 300, 24);
 
-        Put(p, _aiRevise, 8, 394, 620, 24);
+        Put(p, _aiRevise, 8, 480, 620, 24);
 
-        Put(p, _aiRelated, 8, 424, 620, 24);
-        Put(p, _aiReason, 8, 454, 620, 24);
-        Put(p, _aiFactsStatus, 8, 484, 620, 20);
+        Put(p, _aiRelated, 8, 510, 620, 24);
+        Put(p, _aiReason, 8, 540, 620, 24);
+        Put(p, _aiFactsStatus, 8, 570, 620, 20);
 
-        Put(p, _aiAttachments, 8, 514, 620, 24);
-        Put(p, _aiMeeting, 8, 544, 370, 24);
-        Lbl(p, AiTabTexts.MeetingCountLabel, 384, 548, 150);
-        Put(p, _aiMeetingCount, 540, 544, 60, 24);
+        Put(p, _aiAttachments, 8, 600, 620, 24);
+        Put(p, _aiMeeting, 8, 630, 370, 24);
+        Lbl(p, AiTabTexts.MeetingCountLabel, 384, 634, 150);
+        Put(p, _aiMeetingCount, 540, 630, 60, 24);
 
-        Lbl(p, "Never draft for", 8, 580, 200);
-        Lbl(p, "Only draft for", 330, 580, 200);
-        Put(p, _aiExclude, 8, 606, 310, 80);
-        Put(p, _aiInclude, 330, 606, 300, 80);
-        var listHint = Lbl(p, AiTabTexts.ListHint, 8, 688, 400);
+        Lbl(p, "Never draft for", 8, 666, 200);
+        Lbl(p, "Only draft for", 330, 666, 200);
+        Put(p, _aiExclude, 8, 692, 310, 80);
+        Put(p, _aiInclude, 330, 692, 300, 80);
+        var listHint = Lbl(p, AiTabTexts.ListHint, 8, 774, 400);
         listHint.ForeColor = SystemColors.GrayText;
 
-        Lbl(p, "Mailboxes", 8, 716, 120);
-        Put(p, _aiOwnBox, 8, 742, 300, 22);
-        Put(p, _aiMailboxes, 8, 768, 622, 70);
+        Lbl(p, "Mailboxes", 8, 802, 120);
+        Put(p, _aiOwnBox, 8, 828, 300, 22);
+        Put(p, _aiMailboxes, 8, 854, 622, 70);
 
-        Lbl(p, "Writing style", 8, 846, 100);
-        Put(p, _aiStyleStatus, 110, 850, 520, 20);
-        Put(p, _aiWeekly, 8, 874, 200, 24);
-        Put(p, _aiLearnEdits, 214, 874, 416, 24);
-        Put(p, _aiView, 8, 904, 70, 26);
-        Put(p, _aiRegen, 84, 904, 110, 26);
-        Put(p, _aiOpen, 200, 904, 120, 26);
-        Put(p, _aiStyleNote, 8, 936, 620, 34);
+        Lbl(p, "Writing style", 8, 932, 100);
+        Put(p, _aiStyleStatus, 110, 936, 520, 20);
+        Put(p, _aiWeekly, 8, 960, 200, 24);
+        Put(p, _aiLearnEdits, 214, 960, 416, 24);
+        Put(p, _aiView, 8, 990, 70, 26);
+        Put(p, _aiRegen, 84, 990, 110, 26);
+        Put(p, _aiOpen, 200, 990, 120, 26);
+        Put(p, _aiStyleNote, 8, 1022, 620, 34);
 
-        Put(p, _aiToday, 8, 978, 620, 20);
-        Put(p, _aiManual, 8, 1002, 620, 20);
+        Put(p, _aiToday, 8, 1064, 620, 20);
+        Put(p, _aiManual, 8, 1088, 620, 20);
         _tabs.TabPages.Add(p);
 
         foreach (var e in AiDraftingSettings.Efforts) _aiEffort.Items.Add(e);
@@ -148,6 +159,7 @@ internal sealed partial class SettingsForm
 
         // Staged edits.
         _aiEnabled.CheckedChanged += (_, _) => AiEnabledChanged();
+        _aiUseAuto.CheckedChanged += (_, _) => AiBackendChanged(_aiUseAuto, AiBackend.Auto);
         _aiUseCli.CheckedChanged += (_, _) => AiBackendChanged(_aiUseCli, AiBackend.ClaudeCode);
         _aiUseKey.CheckedChanged += (_, _) => AiBackendChanged(_aiUseKey, AiBackend.ApiKey);
         _aiCliPath.TextChanged += (_, _) =>
@@ -222,7 +234,15 @@ internal sealed partial class SettingsForm
 
         // Check and API key.
         _aiCheck.Click += async (_, _) => await RunAiCheckAsync(refresh: true);
-        _apiKeyBox.TextChanged += (_, _) => _aiKeySave.Enabled = _apiKeyBox.TextLength > 0;
+        _apiKeyBox.TextChanged += (_, _) =>
+            _aiKeySave.Enabled = ApiKeyField.Decide(_apiKeyBox.Text, _keySaved) == ApiKeyFieldAction.Save;
+        _apiKeyBox.Enter += (_, _) => _apiKeyBox.SelectAll();
+        _apiKeyBox.GotFocus += (_, _) => _apiKeyBox.SelectAll();
+        Activated += (_, _) =>
+        {
+            if (_tabs.SelectedIndex == (int)SettingsTab.AiDrafts && _aiChecked) _ = RefreshKeyStateAsync();
+        };
+        _aiEnvStore.Click += async (_, _) => await StoreEnvironmentKeyAsync();
         _aiKeySave.Click += async (_, _) => await ChangeApiKeyAsync(remove: false);
         _aiKeyRemove.Click += async (_, _) =>
         {
@@ -265,6 +285,7 @@ internal sealed partial class SettingsForm
         {
             var d = AiDraft;
             _aiEnabled.Checked = d.Enabled;
+            _aiUseAuto.Checked = d.Backend == AiBackend.Auto;
             _aiUseCli.Checked = d.Backend == AiBackend.ClaudeCode;
             _aiUseKey.Checked = d.Backend == AiBackend.ApiKey;
             _aiCliPath.Text = d.ClaudeCliPath;
@@ -287,7 +308,6 @@ internal sealed partial class SettingsForm
             _aiExclude.Text = AiSettingsLines.Join(d.ExcludeSenders);
             _aiInclude.Text = AiSettingsLines.Join(d.IncludeOnlySenders);
             _aiOwnBox.Checked = d.Enabled;
-            _apiKeyBox.Text = "";
             FillAiMailboxes();
         }
         finally
@@ -385,7 +405,7 @@ internal sealed partial class SettingsForm
     private void AiBackendChanged(RadioButton r, AiBackend backend)
     {
         if (_binding || !r.Checked) return;
-        AiDraft.Backend = backend;
+        AiDraft.ChooseBackend(backend);
         RefreshAiCheckNote();
     }
 
@@ -412,7 +432,7 @@ internal sealed partial class SettingsForm
             if (IsDisposed) return;
             _aiStatus.Text = s.Text;
             _aiStatus.ForeColor = s.Ready ? Color.DarkGreen : Color.Firebrick;
-            _aiHint.Text = !s.Ready && AiLive.Backend == AiBackend.ClaudeCode ? AiTabTexts.SignInHint : "";
+            _aiHint.Text = HintFor(s.Ready);
         }
         catch (OperationCanceledException)
         {
@@ -438,21 +458,103 @@ internal sealed partial class SettingsForm
     private async Task RefreshKeyStateAsync()
     {
         string text;
-        bool enableRemove;
+        bool enableRemove, saved;
+        AiKeyState? state = null;
         try
         {
-            var saved = await Task.Run(_s.Ai.HasApiKey);
-            text = saved ? AiTabTexts.KeySaved : AiTabTexts.NoKeySaved;
-            enableRemove = saved;
+            if (_s.Ai.KeyState is { } read)
+            {
+                state = await Task.Run(read);
+                saved = state.KeySaved;
+                if (state.SavedUnreadable)
+                {
+                    text = AiTabTexts.KeyUnreadable;
+                    enableRemove = true;
+                    saved = false;
+                }
+                else
+                {
+                    text = saved ? AiTabTexts.KeySaved : AiTabTexts.NoKeySaved;
+                    enableRemove = saved;
+                }
+            }
+            else
+            {
+                saved = await Task.Run(_s.Ai.HasApiKey);
+                text = saved ? AiTabTexts.KeySaved : AiTabTexts.NoKeySaved;
+                enableRemove = saved;
+            }
         }
         catch (Exception)
         {
             text = AiTabTexts.KeyUnreadable;
             enableRemove = true;
+            saved = false;
+            state = null;
         }
         if (IsDisposed) return;
         _aiKeyState.Text = text;
         _aiKeyRemove.Enabled = enableRemove;
+        _keySaved = saved;
+        // Never overwrite a key the user is typing.
+        if (ApiKeyField.Decide(_apiKeyBox.Text, true) != ApiKeyFieldAction.Save)
+        {
+            var prev = _binding;
+            _binding = true;
+            try { _apiKeyBox.Text = ApiKeyField.TextFor(saved); }
+            finally { _binding = prev; }
+        }
+        _aiKeySave.Enabled = ApiKeyField.Decide(_apiKeyBox.Text, _keySaved) == ApiKeyFieldAction.Save;
+        var env = state ?? AiKeyState.None;
+        _aiEnvLine.Text = AiSetupTexts.EnvLine(env);
+        _aiEnvStore.Visible = env.Env == EnvKeyStatus.Valid && !env.EnvMatchesSaved && _s.Ai.StoreEnvironmentKey is not null;
+    }
+
+    private string HintFor(bool ready)
+    {
+        if (ready) return "";
+        if (_s.Ai.CurrentSource is { } current)
+        {
+            return current() switch
+            {
+                AiSource.ClaudeCode => AiTabTexts.SignInHint,
+                AiSource.EnvironmentKey => AiTabTexts.EnvKeyHint,
+                _ => "",
+            };
+        }
+        return AiLive.Backend == AiBackend.ClaudeCode ? AiTabTexts.SignInHint : "";
+    }
+
+    private bool SourceIsClaudeCode() =>
+        _s.Ai.CurrentSource is { } current
+            ? current() == AiSource.ClaudeCode
+            : AiLive.Backend == AiBackend.ClaudeCode;
+
+    private async Task StoreEnvironmentKeyAsync()
+    {
+        var store = _s.Ai.StoreEnvironmentKey;
+        if (store is null) return;
+        _aiEnvStore.Enabled = false;
+        try
+        {
+            await Task.Run(store);
+        }
+        catch (InvalidOperationException ex)
+        {
+            if (!IsDisposed) _status.Text = ex.Message;   // AiSetupTexts.EnvGone
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            if (!IsDisposed) _status.Text = AiTabTexts.KeySaveFailed(ex.Message);
+        }
+        catch (Exception)
+        {
+            if (!IsDisposed) _status.Text = AiTabTexts.KeySaveFailed("something went wrong");
+        }
+        if (IsDisposed) return;
+        _aiEnvStore.Enabled = true;
+        await RefreshKeyStateAsync();
+        if (!IsDisposed && !SourceIsClaudeCode()) await RunAiCheckAsync(refresh: true);
     }
 
     private async Task ChangeApiKeyAsync(bool remove)
@@ -460,7 +562,12 @@ internal sealed partial class SettingsForm
         string? text = null;
         if (!remove)
         {
+            if (ApiKeyField.Decide(_apiKeyBox.Text, _keySaved) != ApiKeyFieldAction.Save) return;
             text = _apiKeyBox.Text;
+            _apiKeyBox.Text = "";
+        }
+        else
+        {
             _apiKeyBox.Text = "";
         }
         var save = _s.Ai.SaveApiKey;
@@ -480,7 +587,7 @@ internal sealed partial class SettingsForm
         text = null;
         if (IsDisposed) return;
         await RefreshKeyStateAsync();
-        if (!IsDisposed && AiLive.Backend == AiBackend.ApiKey) await RunAiCheckAsync(refresh: true);
+        if (!IsDisposed && !SourceIsClaudeCode()) await RunAiCheckAsync(refresh: true);
     }
 
     // ---- writing style ----
@@ -693,7 +800,7 @@ internal sealed partial class SettingsForm
         return AiTabFields.For(field) switch
         {
             AiTabField.Enabled => _aiEnabled,
-            AiTabField.Backend => _aiUseCli,
+            AiTabField.Backend => _aiUseAuto,
             AiTabField.ClaudeCliPath => _aiCliPath,
             AiTabField.Model => _aiModel,
             AiTabField.Effort => _aiEffort,
@@ -712,7 +819,7 @@ internal sealed partial class SettingsForm
 
     private Control[] AiErrorControls() =>
     [
-        _aiEnabled, _aiUseCli, _aiCliPath, _aiModel, _aiEffort, _aiCap, _aiMinConf, _aiMaxAge, _aiDirect,
+        _aiEnabled, _aiUseAuto, _aiCliPath, _aiModel, _aiEffort, _aiCap, _aiMinConf, _aiMaxAge, _aiDirect,
         _aiMeeting, _aiMeetingCount, _aiExclude, _aiInclude, _aiWeekly,
     ];
 }
