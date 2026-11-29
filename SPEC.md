@@ -4693,7 +4693,10 @@ parameter `ModelCallKind Kind = ModelCallKind.Draft` with
 caller sets its kind (automatic pass `Draft`, manual `Manual`, §23.6
 `Revisit`, §23.8 per-email calls `Rescan` (a revisit inside a rescan is
 `Revisit`), style generation `Style`). `UsageRecordingModel : IDraftModel`
-(Core, `AiUsage.cs`) wraps the `DraftModelSwitch` in `Program`; `CheckAsync`
+(Core, `AiUsage.cs`) wraps each inner model in `Program` (from M22 review:
+one wrapper per source, CLI, saved-key API and environment-key API, each
+with a constant source; `DraftModelSwitch` sits over the three wrapped
+models and its `LastSource` is not used for usage); `CheckAsync`
 passes through unrecorded. After `RunAsync` it records one row when the
 result is `Ok`, or `Failed` with kind `Timeout`, `BadOutput`,
 `NoStructuredOutput`, `ProcessExit` or `Http`. Not recorded (no model
@@ -9388,8 +9391,15 @@ The switch's `None` text is
   otherwise returns false and changes nothing else. `SettingsStore.ReadSettings`
   calls it right after `MigrateLegacyModel()` with
   `File.Exists(ApiKeyPath)`. Like the model migration it is not in
-  `FillDefaults` (Clone round trips); `ReadSettings` saves once when a
-  migration changed anything (M22 review), so it is never undone at the next start. No log, warning or event.
+  `FillDefaults` (Clone round trips). `MigrateBackend` returns true
+  whenever it flips `BackendChosen` from false to true, whether or not
+  `Backend` changed, and `ReadSettings` then saves once, so a `ClaudeCode`
+  kept because a key file exists is persisted and not migrated again
+  after the key is removed (M22 review). If that save fails with
+  `IOException` or `UnauthorizedAccessException`, Load adds the warning
+  `settings.json could not be updated after the one-time migration (<ExceptionType>); it will be retried at the next start.`
+  (logged at Warning, no secrets) and continues with the migrated
+  in-memory settings. No other log, warning or event.
 - `ChooseBackend(AiBackend backend)` sets `Backend` and
   `BackendChosen = true`; throws `ArgumentOutOfRangeException` for an
   undefined value. Every UI write of `Backend` (the Settings radios, the
