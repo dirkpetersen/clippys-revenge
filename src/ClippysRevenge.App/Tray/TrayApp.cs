@@ -46,7 +46,8 @@ internal sealed record TrayServices(
     Func<AboutForm>? CreateAboutForm = null,
     DraftInviteTrayServices? DraftInvites = null,
     AttentionCount? Attention = null, Func<string?>? AiUsageLine = null,
-    Func<AiSource?>? AiSource = null);
+    Func<AiSource?>? AiSource = null,
+    Func<Form>? CreateAiSetupForm = null);
 
 /// <summary>Tray icon and menu (SPEC 6.1, 6.2). All UI objects are touched on the UI thread only.</summary>
 internal sealed partial class TrayApp : ApplicationContext
@@ -73,6 +74,7 @@ internal sealed partial class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _aiDraftSelected = new(AiMenuTexts.DraftSelected);
     private readonly ToolStripMenuItem _aiShowDrafts = new(AiMenuTexts.ShowDrafts);
     private readonly ToolStripMenuItem _aiSettings = new(AiMenuTexts.Settings);
+    private readonly ToolStripMenuItem _aiSetup = new(AiMenuTexts.Setup);
     private readonly ToolStripMenuItem _startWithWindows = new("Start with Windows") { CheckOnClick = false };
 
     private TrayIconKey _shownKey = TrayIconKey.Idle;
@@ -88,6 +90,7 @@ internal sealed partial class TrayApp : ApplicationContext
     private ActivityForm? _activity;
     private Form? _settingsForm;
     private AboutForm? _about;
+    private Form? _aiSetupForm;
     private volatile bool _settingsOpen;
     private int _aiBusy;
     private BalloonAction _lastBalloonAction = BalloonAction.None;
@@ -235,6 +238,48 @@ internal sealed partial class TrayApp : ApplicationContext
             form.StartCheck();
         }
     });
+
+    /// <summary>Any thread; opens (or raises) the single AI setup window on the UI thread (SPEC 28.8).</summary>
+    public void ShowAiSetup() => PostToUi(() =>
+    {
+        if (_s.CreateAiSetupForm is null)
+        {
+            return;
+        }
+        if (_aiSetupForm is { IsDisposed: false } open)
+        {
+            if (open.WindowState == FormWindowState.Minimized)
+            {
+                open.WindowState = FormWindowState.Normal;
+            }
+            open.Activate();
+            return;
+        }
+        var form = _s.CreateAiSetupForm();
+        _aiSetupForm = form;
+        form.FormClosed += (_, _) =>
+        {
+            if (ReferenceEquals(_aiSetupForm, form))
+            {
+                _aiSetupForm = null;
+            }
+            form.Dispose();
+        };
+        form.Show();
+    });
+
+    /// <summary>
+    /// The setup window's "Turn on AI drafts…": the menu's own path (consent, backend check), and only while drafts are off,
+    /// so the window never turns drafts off. UI thread.
+    /// </summary>
+    internal void TurnOnAiDrafts()
+    {
+        if (_s.Ai is null || AiToggle.Next(_s.GetSettings().AiDrafting) == AiToggleStep.TurnOff)
+        {
+            return;
+        }
+        ToggleAi();
+    }
 
     /// <summary>Any thread; hides the icon and ends the message loop so Program can hand over (SPEC 20.9).</summary>
     public void ExitForUpdate() => PostToUi(() =>
@@ -461,9 +506,11 @@ internal sealed partial class TrayApp : ApplicationContext
         _aiShowDrafts.Click += (_, _) => ShowDraftsInOutlook();
         _aiSettings.Enabled = _s.CreateSettingsForm is not null;
         _aiSettings.Click += (_, _) => ShowSettings(SettingsTab.AiDrafts);
+        _aiSetup.Enabled = _s.CreateAiSetupForm is not null;
+        _aiSetup.Click += (_, _) => ShowAiSetup();
         _ai.DropDownOpening += (_, _) => ApplyAiMenu();
         _aiRescan.Click += (_, _) => RescanClicked();
-        _ai.DropDownItems.AddRange([_aiAuto, _aiDraftSelected, _aiRescan, _aiShowDrafts, new ToolStripSeparator(), _aiSettings]);
+        _ai.DropDownItems.AddRange([_aiAuto, _aiDraftSelected, _aiRescan, _aiShowDrafts, new ToolStripSeparator(), _aiSettings, _aiSetup]);
         BuildDontDraftItems();
         BuildEditFactsItem();
     }

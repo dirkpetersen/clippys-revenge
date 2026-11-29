@@ -357,6 +357,31 @@ internal static class Program
         McpHttpHost? hostRef = null;
         UpdateService? updates = null;
         TrayApp? trayRef = null;
+        // AI setup window (SPEC 28.8): only when the AI models exist. No delegate here returns a key.
+        Func<Form>? createAiSetup = null;
+        if (draftModel is not null && cliModel is not null && apiModel is not null && modelSwitch is not null)
+        {
+            var cliForSetup = cliModel;
+            var apiForSetup = apiModel;
+            var envApiForSetup = envApiModel;
+            var switchForSetup = modelSwitch;
+            var setup = new AiSetupServices(
+                aiSettings.KeyState!,
+                aiSettings.SaveApiKey,
+                aiSettings.StoreEnvironmentKey!,
+                b => aiToggler.EditAi(ai => { ai.ChooseBackend(b); return true; }),
+                (origin, ct) => origin == ApiKeyOrigin.Saved ? apiForSetup.CheckAsync(ct)
+                    : envApiForSetup is null ? Task.FromResult(new ModelStatus(false, DraftModelSwitch.ApiKeyUnavailableText))
+                    : envApiForSetup.CheckAsync(ct),
+                () => ClaudeCliLocator.Default.Find(settings.AiDrafting.ClaudeCliPath),
+                ct => { cliForSetup.InvalidateStatus(); return cliForSetup.CheckAsync(ct); },
+                switchForSetup.ChooseSource,
+                () => settings.AiDrafting.Enabled,
+                () => trayRef?.TurnOnAiDrafts(),
+                TrayApp.ShellOpen,
+                loggerFactory.CreateLogger<AiSetupForm>());
+            createAiSetup = () => new AiSetupForm(setup);
+        }
         var tray = new TrayApp(new TrayServices(
             hub,
             balloons,
@@ -427,7 +452,8 @@ internal static class Program
                 () => worker.State, TimeZoneInfo.Local),
             Attention: attention,
             AiUsageLine: () => AiUsageTexts.Line(settings.AiDrafting, aiUsage),
-            AiSource: currentSource));
+            AiSource: currentSource,
+            CreateAiSetupForm: createAiSetup));
         trayRef = tray;
 
         // Auto-update service (SPEC 20). Started after the server start was attempted, see AfterStartAsync.
@@ -530,6 +556,10 @@ internal static class Program
         if (loaded.FirstRun)
         {
             balloons.Post(BalloonTexts.FirstRun);
+            if (createAiSetup is not null)
+            {
+                tray.ShowAiSetup();   // posted: opens once the message loop runs; first run only, not on upgrades
+            }
         }
 
         Application.Run(tray);
