@@ -31,7 +31,8 @@ public class AiSettingsTests
         Assert.False(a.Enabled);
         Assert.Null(a.ConsentedAtUtc);
         Assert.Null(a.EnabledAtUtc);
-        Assert.Equal(AiBackend.ClaudeCode, a.Backend);
+        Assert.Equal(AiBackend.Auto, a.Backend);
+        Assert.False(a.BackendChosen);
         Assert.Equal("opus", a.Model);
         Assert.Equal("medium", a.Effort);
         Assert.Equal(30, a.DailyCap);
@@ -140,7 +141,7 @@ public class AiSettingsTests
 
     [Fact]
     public void BackendUndefined() =>
-        Assert.Equal([new SettingsError("AiDrafting.Backend", "Must be ClaudeCode or ApiKey.")],
+        Assert.Equal([new SettingsError("AiDrafting.Backend", "Must be Auto, ClaudeCode or ApiKey.")],
             Errors(a => a.Backend = (AiBackend)9));
 
     [Theory]
@@ -361,7 +362,7 @@ public class AiSettingsTests
         s.SharedMailboxes.Add(new SharedMailbox { Smtp = "a@x.org" });
         var json = s.ToJson();
         Assert.Contains("\"AiDrafting\": {", json);
-        Assert.Contains("\"Backend\": \"ClaudeCode\"", json);
+        Assert.Contains("\"Backend\": \"Auto\"", json);
         Assert.Contains("\"Effort\": \"medium\"", json);
         Assert.Contains("\"AiDrafts\": false", json);
         Assert.Contains("\"MeetingTimes\": true", json);
@@ -628,5 +629,64 @@ public class AiSettingsTests
         var s = S();
         s.AiDrafting.ReasonLine = false;
         Assert.False(s.Clone().AiDrafting.ReasonLine);
+    }
+
+    // ---- M22.1 backend ----
+
+    [Fact]
+    public void MigrateBackend_cases()
+    {
+        var a = new AiDraftingSettings { Backend = AiBackend.ClaudeCode };
+        Assert.True(a.MigrateBackend(false));
+        Assert.Equal(AiBackend.Auto, a.Backend);
+        Assert.True(a.BackendChosen);
+
+        var b = new AiDraftingSettings { Backend = AiBackend.ClaudeCode };
+        Assert.False(b.MigrateBackend(true));
+        Assert.Equal(AiBackend.ClaudeCode, b.Backend);
+        Assert.True(b.BackendChosen);
+
+        var c = new AiDraftingSettings { Backend = AiBackend.ApiKey };
+        Assert.False(c.MigrateBackend(false));
+        Assert.Equal(AiBackend.ApiKey, c.Backend);
+        Assert.True(c.BackendChosen);
+
+        var d = new AiDraftingSettings { Backend = AiBackend.ClaudeCode, BackendChosen = true };
+        Assert.False(d.MigrateBackend(false));
+        Assert.Equal(AiBackend.ClaudeCode, d.Backend);
+    }
+
+    [Fact]
+    public void ChooseBackend_sets_both_and_rejects_undefined()
+    {
+        var a = new AiDraftingSettings();
+        a.ChooseBackend(AiBackend.ClaudeCode);
+        Assert.Equal(AiBackend.ClaudeCode, a.Backend);
+        Assert.True(a.BackendChosen);
+
+        var b = new AiDraftingSettings();
+        Assert.Throws<ArgumentOutOfRangeException>(() => b.ChooseBackend((AiBackend)9));
+        Assert.Equal(AiBackend.Auto, b.Backend);
+        Assert.False(b.BackendChosen);
+    }
+
+    [Fact]
+    public void BackendChosen_json_round_trip_and_no_migration_in_clone()
+    {
+        var s = S();
+        s.AiDrafting.Backend = AiBackend.ClaudeCode;
+        s.AiDrafting.BackendChosen = false;
+        var clone = s.Clone();
+        Assert.Equal(AiBackend.ClaudeCode, clone.AiDrafting.Backend);
+        Assert.False(clone.AiDrafting.BackendChosen);
+
+        s.AiDrafting.ChooseBackend(AiBackend.ApiKey);
+        var back = Settings.FromJson(s.ToJson());
+        Assert.Equal(AiBackend.ApiKey, back.AiDrafting.Backend);
+        Assert.True(back.AiDrafting.BackendChosen);
+
+        var without = Settings.FromJson("{\"AiDrafting\":{\"Backend\":\"Auto\"}}");
+        Assert.Equal(AiBackend.Auto, without.AiDrafting.Backend);
+        Assert.False(without.AiDrafting.BackendChosen);
     }
 }

@@ -12,7 +12,7 @@ public class UsageRecordingModelTests : IDisposable
     private readonly ManualTimeProvider _time = new();
     private readonly FakeDraftModel _inner = new();
     private readonly CapturingLog _log = new();
-    private readonly AiDraftingSettings _settings = new();
+    private readonly AiDraftingSettings _settings = new() { Backend = AiBackend.ClaudeCode };
 
     public UsageRecordingModelTests() => _ix = new EmailIndex(Path.Combine(_dir, "index.db"));
 

@@ -153,6 +153,8 @@ public sealed class SettingsStoreTests : IDisposable
         var b = Store().Load();
         Assert.False(b.FirstRun);
         Assert.Equal(a.Token, b.Token);
+        // The first load of an existing file records the one-time backend migration (SPEC 28.5).
+        a.Settings.AiDrafting.BackendChosen = true;
         Assert.Equal(a.Settings.ToJson(), b.Settings.ToJson());
     }
 
@@ -294,5 +296,57 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(SettingsStore.IsValidApiKeyFormat(new string('a', 512)));
         Assert.False(SettingsStore.IsValidApiKeyFormat(new string('a', 513)));
         Assert.Throws<ArgumentNullException>(() => SettingsStore.IsValidApiKeyFormat(null!));
+    }
+
+    // ---- M22.1 backend migration and key format ----
+
+    private void WriteSettings(string aiJson)
+    {
+        Directory.CreateDirectory(Dir);
+        var json = Settings.CreateDefault(OperatingSystem.IsWindows() ? @"C:\Users\alice" : "/home/alice").ToJson();
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+        doc["AiDrafting"] = System.Text.Json.Nodes.JsonNode.Parse(aiJson);
+        File.WriteAllText(Path.Combine(Dir, "settings.json"), doc.ToJsonString());
+    }
+
+    [Fact]
+    public void Backend_ClaudeCode_without_key_file_migrates_to_Auto_in_memory_only()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\"}");
+        var r = Store().Load();
+        Assert.Equal(AiBackend.Auto, r.Settings.AiDrafting.Backend);
+        Assert.True(r.Settings.AiDrafting.BackendChosen);
+        Assert.Contains("\"ClaudeCode\"", File.ReadAllText(Path.Combine(Dir, "settings.json")));
+    }
+
+    [Fact]
+    public void Backend_ClaudeCode_with_key_file_stays()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\"}");
+        Store().SaveApiKey(Key);
+        Assert.Equal(AiBackend.ClaudeCode, Store().Load().Settings.AiDrafting.Backend);
+    }
+
+    [Fact]
+    public void Backend_ClaudeCode_chosen_stays()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\",\"BackendChosen\":true}");
+        Assert.Equal(AiBackend.ClaudeCode, Store().Load().Settings.AiDrafting.Backend);
+    }
+
+    [Fact]
+    public void Backend_ApiKey_stays()
+    {
+        WriteSettings("{\"Backend\":\"ApiKey\"}");
+        Assert.Equal(AiBackend.ApiKey, Store().Load().Settings.AiDrafting.Backend);
+    }
+
+    [Fact]
+    public void ApiKey_all_asterisks_rejected()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => Store().SaveApiKey("************"));
+        Assert.DoesNotContain("************", ex.Message);
+        Assert.False(SettingsStore.IsValidApiKeyFormat("***"));
+        Assert.True(SettingsStore.IsValidApiKeyFormat("sk-ant-a*b"));
     }
 }

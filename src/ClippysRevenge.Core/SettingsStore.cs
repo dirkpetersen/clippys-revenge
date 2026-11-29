@@ -84,6 +84,7 @@ public sealed class SettingsStore
         {
             var s = Settings.FromJson(File.ReadAllText(SettingsPath, Encoding.UTF8));
             s.AiDrafting.MigrateLegacyModel();
+            s.AiDrafting.MigrateBackend(File.Exists(ApiKeyPath));
             var errors = s.Validate();
             if (errors.Count == 0) return s;
             problem = "invalid for " + string.Join(", ", errors.Select(e => e.Field));
@@ -161,7 +162,7 @@ public sealed class SettingsStore
     public static bool IsValidApiKeyFormat(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return key.Length is >= 1 and <= MaxApiKeyLength && !key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+        return key.Length is >= 1 and <= MaxApiKeyLength && !key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) && !key.All(c => c == '*');
     }
 
     /// <summary>
