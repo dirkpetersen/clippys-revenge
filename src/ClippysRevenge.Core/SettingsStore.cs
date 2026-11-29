@@ -88,7 +88,15 @@ public sealed class SettingsStore
             var errors = s.Validate();
             if (errors.Count == 0)
             {
-                if (migrated) Save(s);   // persist once so the migration isn't redone (and undone) at the next start
+                if (migrated)
+                {
+                    // persist once so the migration isn't redone (and undone) at the next start; never stops startup
+                    try { Save(s); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        warnings.Add("settings.json could not be updated after the one-time migration (" + ex.GetType().Name + "); it will be retried at the next start.");
+                    }
+                }
                 return s;
             }
             problem = "invalid for " + string.Join(", ", errors.Select(e => e.Field));

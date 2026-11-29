@@ -72,7 +72,7 @@ public class UsageRecordingModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Usage_is_recorded_under_the_source_the_switch_actually_used()
+    public async Task Usage_is_recorded_under_the_source_of_the_inner_model_actually_invoked()
     {
         var hasSaved = true;
         var saved = new FakeDraftModel
@@ -83,15 +83,28 @@ public class UsageRecordingModelTests : IDisposable
                 return Task.FromResult<ModelResult>(OkWith(new TokenUsage(1, 1, null, null)));
             },
         };
-        var sw = new DraftModelSwitch(() => new AiDraftingSettings(), new FakeDraftModel(), saved, null, () => hasSaved, () => false);
-        var m = new UsageRecordingModel(sw, () => sw.LastSource ?? AiSource.None, Usage(), _log);
+        var usage = Usage();
+        var cli = new UsageRecordingModel(new FakeDraftModel(), () => AiSource.ClaudeCode, usage, _log);
+        var savedWrapped = new UsageRecordingModel(saved, () => AiSource.SavedKey, usage, _log);
+        var env = new UsageRecordingModel(new FakeDraftModel(), () => AiSource.EnvironmentKey, usage, _log);
+        var sw = new DraftModelSwitch(() => new AiDraftingSettings(), cli, savedWrapped, env, () => hasSaved, () => false);
 
-        await m.RunAsync(Req(), TestContext.Current.CancellationToken);
+        await sw.RunAsync(Req(), TestContext.Current.CancellationToken);
 
         Assert.Equal(AiSource.ClaudeCode, sw.ChooseSource());
         Assert.Equal(["api"], Rows().Select(r => r.backend));
     }
 
+    [Fact]
+    public async Task Check_through_the_switch_records_nothing()
+    {
+        var usage = Usage();
+        var sw = new DraftModelSwitch(() => new AiDraftingSettings(),
+            new UsageRecordingModel(new FakeDraftModel(), () => AiSource.ClaudeCode, usage, _log),
+            null, null, () => false, () => false);
+        await sw.CheckAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(Rows());
+    }
     [Fact]
     public async Task Source_None_records_nothing()
     {

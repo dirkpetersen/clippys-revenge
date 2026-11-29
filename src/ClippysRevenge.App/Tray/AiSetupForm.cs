@@ -483,6 +483,7 @@ internal sealed class AiSetupForm : Form
             if (found is null)
             {
                 _claudeReady = false;
+                _claudeChecked = true;
                 SetClaudeStatus(AiSetupTexts.NotInstalled, false);
                 return;
             }
@@ -499,6 +500,7 @@ internal sealed class AiSetupForm : Form
         catch (Exception)
         {
             _claudeReady = false;
+            _claudeChecked = true;
             if (!IsDisposed) SetClaudeStatus(AiTabTexts.CheckFailed, false);
         }
     }

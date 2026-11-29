@@ -195,15 +195,14 @@ public sealed partial class AiDraftingSettings
         BackendChosen = true;
     }
 
-    /// <summary>SPEC 28.5. When BackendChosen is false: sets it true and, if Backend == ClaudeCode and
-    /// !apiKeyFileExists, sets Backend = Auto and returns true. Otherwise returns false. Never throws.</summary>
+    /// <summary>SPEC 28.5. When BackendChosen is false: sets it true and returns true (the caller saves); if Backend == ClaudeCode and
+    /// !apiKeyFileExists, also sets Backend = Auto. When already chosen, returns false. Never throws.</summary>
     internal bool MigrateBackend(bool apiKeyFileExists)
     {
         if (BackendChosen) return false;
         BackendChosen = true;
-        if (Backend != AiBackend.ClaudeCode || apiKeyFileExists) return false;
-        Backend = AiBackend.Auto;
-        return true;
+        if (Backend == AiBackend.ClaudeCode && !apiKeyFileExists) Backend = AiBackend.Auto;
+        return true;   // BackendChosen flipped, so the caller saves (a kept ClaudeCode must not be migrated again later)
     }
 
     /// <summary>After deserialization: null Model/Effort become defaults, null lists become [], null ClaudeCliPath becomes "". Null list entries stay (Validate reports them).</summary>

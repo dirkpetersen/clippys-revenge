@@ -642,12 +642,12 @@ public class AiSettingsTests
         Assert.True(a.BackendChosen);
 
         var b = new AiDraftingSettings { Backend = AiBackend.ClaudeCode };
-        Assert.False(b.MigrateBackend(true));
+        Assert.True(b.MigrateBackend(true));   // chosen flipped, so it is saved
         Assert.Equal(AiBackend.ClaudeCode, b.Backend);
         Assert.True(b.BackendChosen);
 
         var c = new AiDraftingSettings { Backend = AiBackend.ApiKey };
-        Assert.False(c.MigrateBackend(false));
+        Assert.True(c.MigrateBackend(false));
         Assert.Equal(AiBackend.ApiKey, c.Backend);
         Assert.True(c.BackendChosen);
 

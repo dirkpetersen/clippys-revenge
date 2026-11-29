@@ -221,7 +221,12 @@ internal static class Program
             aiUsage = new AiUsage(() => usageIndexes.For(MailboxIndexes.OwnMailbox), TimeZoneInfo.Local,
                 logger: loggerFactory.CreateLogger<AiUsage>());
             aiUsage.Load();   // once, before the worker and the style skill exist (SPEC 19.13)
-            var theSwitch = new DraftModelSwitch(() => settings.AiDrafting, cliModel, apiModel, envApiModel,
+            // Each inner model records under its own constant source, so concurrent callers can't mislabel (SPEC 19.13).
+            var usageLog = loggerFactory.CreateLogger<UsageRecordingModel>();
+            var theSwitch = new DraftModelSwitch(() => settings.AiDrafting,
+                new UsageRecordingModel(cliModel, () => AiSource.ClaudeCode, aiUsage, usageLog),
+                new UsageRecordingModel(apiModel, () => AiSource.SavedKey, aiUsage, usageLog),
+                new UsageRecordingModel(envApiModel, () => AiSource.EnvironmentKey, aiUsage, usageLog),
                 HasSavedKey, () => envKeyRef.Read() is not null,
                 source => hub.Event(ActivityKind.Ai, AiSourceTexts.Event(source)),
                 loggerFactory.CreateLogger<DraftModelSwitch>());
@@ -611,7 +616,7 @@ internal static class Program
 
     /// <summary>Process entry point only: blocks the STA main thread before the message loop starts or after it ended.
     /// Task.Run avoids the WinForms SynchronizationContext.</summary>
-    /// <summary>The own mailbox owner's display name for "Edit my facts…", or null when Outlook doesn't answer within 5 s.</summary>
+    /// <summary>The own mailbox owner's display name for "Edit my factsâ€¦", or null when Outlook doesn't answer within 5 s.</summary>
     private static async Task<string?> OwnerNameAsync(OutlookAiMailbox mailbox, CancellationToken ct) =>
         (await mailbox.GetIdentityAsync(WorkPriority.Interactive, ct).WaitAsync(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))?.DisplayName;
 

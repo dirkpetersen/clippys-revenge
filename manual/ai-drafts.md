@@ -200,7 +200,7 @@ about Anthropic or Claude from the environment.
   was started with, then, if that is empty, your **user** environment variables (the
   ones set in Windows under *Edit environment variables for your account*). A value in
   the first place wins, even if it is not a valid key.
-- **When a change takes effect.** The variable is read each time it's needed. A value set in Windows after Clippy started is seen through the user environment, so there is no need to restart Clippy.
+- **When a change takes effect.** The variable is read each time it's needed. A value Clippy was started with (the process environment it inherited at start) is read at start, so restart Clippy after changing or removing it. A variable first set in the Windows user environment after Clippy started, and absent from the process environment, is seen at the next call.
 - **Not stored.** Clippy doesn't copy the variable anywhere. It is never saved, logged
   or shown in full; Settings and the setup window show only a mask such as
   `ANTHROPIC_API_KEY: sk-ant-…a1b2`, with ` (the same key is saved)` when it is also

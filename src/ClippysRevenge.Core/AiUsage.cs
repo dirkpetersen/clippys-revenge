@@ -144,7 +144,7 @@ public sealed class AiUsage
     }
 }
 
-/// <summary>Wraps the DraftModelSwitch in Program (SPEC 19.13).</summary>
+/// <summary>Wraps one inner model (CLI, saved-key API or environment-key API) with a constant source, under the DraftModelSwitch (SPEC 19.13).</summary>
 public sealed class UsageRecordingModel : IDraftModel
 {
     private readonly IDraftModel _inner;
@@ -152,7 +152,7 @@ public sealed class UsageRecordingModel : IDraftModel
     private readonly AiUsage _usage;
     private readonly ILogger? _log;
 
-    /// <param name="source">DraftModelSwitch.LastSource (the source the run actually used), read once after each RunAsync.</param>
+    /// <param name="source">The source of the wrapped model, read once after each RunAsync (Program passes a constant).</param>
     /// <exception cref="ArgumentNullException">inner, source or usage is null.</exception>
     public UsageRecordingModel(IDraftModel inner, Func<AiSource> source, AiUsage usage, ILogger? logger = null)
     {

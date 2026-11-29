@@ -183,13 +183,13 @@ public sealed class SettingsStoreTests : IDisposable
         var s = Store();
         s.Load();
         File.WriteAllText(s.SettingsPath, "{\"MeetingInviteMode\":\"Send\",\"InviteConfirmTimeoutSeconds\":120}");
-        var before = File.ReadAllBytes(s.SettingsPath);
         var r = s.Load();
         Assert.Equal(MeetingInviteMode.DraftOnly, r.Settings.MeetingInviteMode);
         Assert.Empty(r.Warnings);
         Assert.False(r.FirstRun);
         Assert.False(File.Exists(s.SettingsPath + ".bad"));
-        Assert.Equal(before, File.ReadAllBytes(s.SettingsPath));
+        // the one-time BackendChosen flip is saved at load (SPEC 28.5), which also writes the migrated mode
+        Assert.Contains("\"BackendChosen\"", File.ReadAllText(s.SettingsPath));
 
         s.Save(r.Settings);
         var text = File.ReadAllText(s.SettingsPath);
@@ -332,6 +332,30 @@ public sealed class SettingsStoreTests : IDisposable
         WriteSettings("{\"Backend\":\"ClaudeCode\"}");
         Store().SaveApiKey(Key);
         Assert.Equal(AiBackend.ClaudeCode, Store().Load().Settings.AiDrafting.Backend);
+    }
+
+    [Fact]
+    public void Backend_ClaudeCode_kept_because_of_key_file_is_saved_and_survives_key_removal()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\"}");
+        var s = Store();
+        s.SaveApiKey(Key);
+        Assert.Equal(AiBackend.ClaudeCode, s.Load().Settings.AiDrafting.Backend);
+        Assert.Contains("\"BackendChosen\": true", File.ReadAllText(s.SettingsPath).Replace("\"BackendChosen\":true", "\"BackendChosen\": true"));
+        File.Delete(s.ApiKeyPath);
+        var again = s.Load().Settings.AiDrafting;
+        Assert.Equal(AiBackend.ClaudeCode, again.Backend);
+        Assert.True(again.BackendChosen);
+    }
+
+    [Fact]
+    public void Migration_save_failure_does_not_stop_load()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\"}");
+        Directory.CreateDirectory(Path.Combine(Dir, "settings.json.tmp"));   // makes the atomic write fail
+        var r = Store().Load();
+        Assert.Equal(AiBackend.Auto, r.Settings.AiDrafting.Backend);
+        Assert.Contains(r.Warnings, w => w.Contains("could not be updated"));
     }
 
     [Fact]
