@@ -912,8 +912,49 @@ public class SafetySourceScanTests
         Assert.Contains(lits, l => l == "2|x.Send()");
     }
 
+    private const string ApiKeySourcesFile = "src/ClippysRevenge.Core/ApiKeySources.cs";
+    private const string ProgramFile = "src/ClippysRevenge.App/Program.cs";
+
+    private static readonly Regex AnthropicLiteral = new("ANTHROPIC_");
+    private static readonly Regex EnvTargetRegex = new(@"\bEnvironmentVariableTarget\b");
+    private static readonly Regex ChildEnvRemoveRegex = new(
+        @"\.Environment\s*\.\s*Remove\s*\(\s*EnvironmentApiKey\s*\.\s*VariableName\s*\)");
+
+    /// <summary>"rel:line|text" of every literal containing ANTHROPIC_.</summary>
+    internal static List<string> AnthropicLiteralHits(IEnumerable<(string Rel, string[] Literals)> files) =>
+        files.SelectMany(f => f.Literals.Where(l => AnthropicLiteral.IsMatch(l)).Select(l => f.Rel + ":" + l)).ToList();
+
     [Fact]
-    public void AnthropicApi_UsesOnlyTheSavedKey()
+    public void AnthropicApiKeyLiteral_OnlyInApiKeySources()
+    {
+        var hits = AnthropicLiteralHits(Scan.Value.Files.Select(f => (f.Rel, f.Literals)));
+        Assert.All(hits, h => Assert.StartsWith(ApiKeySourcesFile + ":", h, StringComparison.Ordinal));
+        var single = Assert.Single(hits);
+        Assert.EndsWith("|ANTHROPIC_API_KEY", single, StringComparison.Ordinal);
+
+        var planted = AnthropicLiteralHits([("x.cs", ["3|ANTHROPIC_BASE_URL"])]);
+        Assert.Equal(["x.cs:3|ANTHROPIC_BASE_URL"], planted);
+    }
+
+    [Fact]
+    public void EnvironmentVariableTarget_OnlyInProgram()
+    {
+        AssertNone(Find(x => x.Code, EnvTargetRegex.ToString(), x => x.Rel == ProgramFile),
+            "EnvironmentVariableTarget may only appear in Program.cs.");
+        Assert.Matches(EnvTargetRegex, "Environment.GetEnvironmentVariable(n, EnvironmentVariableTarget.User)");
+    }
+
+    [Fact]
+    public void ClaudeCli_RemovesApiKeyFromChildEnvironment()
+    {
+        var f = Scan.Value.Files.Single(x => x.Rel == ClaudeCliFile);
+        Assert.Matches(ChildEnvRemoveRegex, f.Code);
+        Assert.DoesNotMatch(ChildEnvRemoveRegex, "psi.Environment.Remove(\"ANTHROPIC_API_KEY\");");
+        Assert.Matches(ChildEnvRemoveRegex, "psi.Environment.Remove(EnvironmentApiKey.VariableName);");
+    }
+
+    [Fact]
+    public void AnthropicApi_UsesOnlyTheKeyItIsGiven()
     {
         const string model = "src/ClippysRevenge.Core/AnthropicApiModel.cs";
         var f = Scan.Value.Files.Single(x => x.Rel == model);

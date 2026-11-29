@@ -451,7 +451,7 @@ public class AnthropicApiModelTests
         _fake.Respond(200, ModelBody);
         using var m = Model();
         var s = await m.CheckAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(new ModelStatus(true, "✓ API key works (claude-opus-5-5)"), s);
+        Assert.Equal(new ModelStatus(true, "✓ Saved API key works (claude-opus-5-5)"), s);
         var rec = _fake.Last;
         Assert.Equal(HttpMethod.Get, rec.Method);
         Assert.Equal("https://api.anthropic.com/v1/models/claude-opus-5-5", rec.Uri.ToString());
@@ -478,7 +478,7 @@ public class AnthropicApiModelTests
     {
         _fake.Respond(status, "{}");
         using var m = Model();
-        Assert.Equal(new ModelStatus(false, $"✗ The API key was rejected (HTTP {status})."),
+        Assert.Equal(new ModelStatus(false, $"✗ The saved API key was rejected (HTTP {status})."),
             await m.CheckAsync(TestContext.Current.CancellationToken));
     }
 
@@ -538,7 +538,7 @@ public class AnthropicApiModelTests
         using var m = Model();
         var s = await m.CheckAsync(TestContext.Current.CancellationToken);
         Assert.EndsWith("/v1/models/claude-sonnet-5", _fake.Last.Uri.ToString());
-        Assert.Equal("✓ API key works (claude-sonnet-5)", s.Text);
+        Assert.Equal("✓ Saved API key works (claude-sonnet-5)", s.Text);
     }
 
     [Fact]
@@ -566,12 +566,41 @@ public class AnthropicApiModelTests
     }
 
     [Fact]
+    public async Task EnvironmentOrigin_UsesEnvironmentTexts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _fake.Respond(200, ModelBody);
+        using var m = new AnthropicApiModel(() => new AiDraftingSettings { Model = "claude-opus-5-5" }, () => Key1, _fake,
+            origin: ApiKeyOrigin.Environment);
+        Assert.Equal(ApiKeyOrigin.Environment, m.Origin);
+        Assert.Equal(new ModelStatus(true, "✓ API key from ANTHROPIC_API_KEY works (claude-opus-5-5)"), await m.CheckAsync(ct));
+        _fake.Respond(403, "{}");
+        Assert.Equal(new ModelStatus(false, "✗ The API key from ANTHROPIC_API_KEY was rejected (HTTP 403)."), await m.CheckAsync(ct));
+
+        using var none = new AnthropicApiModel(() => new AiDraftingSettings { Model = "claude-opus-5-5" }, () => null, _fake,
+            origin: ApiKeyOrigin.Environment);
+        Assert.Equal(new ModelStatus(false, "✗ ANTHROPIC_API_KEY isn't set."), await none.CheckAsync(ct));
+    }
+
+    [Fact]
     public void StatusTexts_MatchSpecByteForByte()
     {
         Assert.Equal("✗ No API key saved.", AnthropicApiStatusTexts.NoKey);
         Assert.Equal("✗ api.anthropic.com didn't answer.", AnthropicApiStatusTexts.NoAnswer);
-        Assert.Equal("✓ API key works (m)", AnthropicApiStatusTexts.Ready("m"));
-        Assert.Equal("✗ The API key was rejected (HTTP 401).", AnthropicApiStatusTexts.Rejected(401));
+        Assert.Equal("✓ Saved API key works (m)", AnthropicApiStatusTexts.Ready("m"));
+        Assert.Equal("✓ Saved API key works (m)", AnthropicApiStatusTexts.Ready("m", ApiKeyOrigin.Saved));
+        Assert.Equal("✓ API key from ANTHROPIC_API_KEY works (m)", AnthropicApiStatusTexts.Ready("m", ApiKeyOrigin.Environment));
+        Assert.Equal("✓ Saved API key works (opus → id)", AnthropicApiStatusTexts.ReadyAlias("opus", "id"));
+        Assert.Equal("✓ API key from ANTHROPIC_API_KEY works (opus → id)",
+            AnthropicApiStatusTexts.ReadyAlias("opus", "id", ApiKeyOrigin.Environment));
+        Assert.Equal("✗ The saved API key was rejected (HTTP 401).", AnthropicApiStatusTexts.Rejected(401));
+        Assert.Equal("✗ The saved API key was rejected (HTTP 401).", AnthropicApiStatusTexts.Rejected(401, ApiKeyOrigin.Saved));
+        Assert.Equal("✗ The API key from ANTHROPIC_API_KEY was rejected (HTTP 403).",
+            AnthropicApiStatusTexts.Rejected(403, ApiKeyOrigin.Environment));
+        Assert.Equal("✗ No API key saved.", AnthropicApiStatusTexts.NoKeyFor(ApiKeyOrigin.Saved));
+        Assert.Equal("✗ ANTHROPIC_API_KEY isn't set.", AnthropicApiStatusTexts.NoKeyFor(ApiKeyOrigin.Environment));
+        Assert.Equal("✗ ANTHROPIC_API_KEY isn't set.", AnthropicApiStatusTexts.NoEnvironmentKey);
+        Assert.Equal("✗ No API key saved and ANTHROPIC_API_KEY isn't set.", AnthropicApiStatusTexts.NoKeyAnywhere);
         Assert.Equal("✗ The model \"m\" isn't available with this key.", AnthropicApiStatusTexts.ModelUnavailable("m"));
     }
 }

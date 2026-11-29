@@ -78,14 +78,14 @@ public sealed class AiUsage
 
     /// <summary>at = time.GetUtcNow(). Inserts one row (AddAiCall), then adds to today's totals. The in-memory
     /// add happens even when the insert fails (Warning, type only). Never throws.</summary>
-    public void Record(ModelCallKind kind, AiBackend backend, bool ok, TokenUsage? usage)
+    public void Record(ModelCallKind kind, AiSource source, bool ok, TokenUsage? usage)
     {
         try
         {
             var at = _time.GetUtcNow();
             try
             {
-                _ownIndex().AddAiCall(at, kind, BackendName(backend), ok, usage);
+                _ownIndex().AddAiCall(at, kind, BackendName(source), ok, usage);
             }
             catch (Exception ex)
             {
@@ -113,13 +113,13 @@ public sealed class AiUsage
         }
     }
 
-    /// <summary>"cli" for ClaudeCode, "api" for ApiKey.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">backend isn't defined.</exception>
-    public static string BackendName(AiBackend backend) => backend switch
+    /// <summary>"api" for SavedKey and EnvironmentKey, "cli" for ClaudeCode.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">None or undefined.</exception>
+    public static string BackendName(AiSource source) => source switch
     {
-        AiBackend.ClaudeCode => "cli",
-        AiBackend.ApiKey => "api",
-        _ => throw new ArgumentOutOfRangeException(nameof(backend)),
+        AiSource.SavedKey or AiSource.EnvironmentKey => "api",
+        AiSource.ClaudeCode => "cli",
+        _ => throw new ArgumentOutOfRangeException(nameof(source)),
     };
 
     /// <summary>Local midnight of now's local day, as UTC. An invalid local midnight (DST gap) moves 1 h later
@@ -148,18 +148,19 @@ public sealed class AiUsage
 public sealed class UsageRecordingModel : IDraftModel
 {
     private readonly IDraftModel _inner;
-    private readonly Func<AiDraftingSettings> _settings;
+    private readonly Func<AiSource> _source;
     private readonly AiUsage _usage;
     private readonly ILogger? _log;
 
-    /// <exception cref="ArgumentNullException">inner, settings or usage is null.</exception>
-    public UsageRecordingModel(IDraftModel inner, Func<AiDraftingSettings> settings, AiUsage usage, ILogger? logger = null)
+    /// <param name="source">DraftModelSwitch.ChooseSource, read once before each RunAsync.</param>
+    /// <exception cref="ArgumentNullException">inner, source or usage is null.</exception>
+    public UsageRecordingModel(IDraftModel inner, Func<AiSource> source, AiUsage usage, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
-        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(usage);
         _inner = inner;
-        _settings = settings;
+        _source = source;
         _usage = usage;
         _log = logger;
     }
@@ -167,24 +168,24 @@ public sealed class UsageRecordingModel : IDraftModel
     /// <summary>inner.CheckAsync, nothing recorded.</summary>
     public Task<ModelStatus> CheckAsync(CancellationToken ct) => _inner.CheckAsync(ct);
 
-    /// <summary>Reads settings().Backend, awaits inner.RunAsync, records when IsRecorded, returns the inner result
+    /// <summary>Reads source() once, awaits inner.RunAsync, records when IsRecorded, returns the inner result
     /// unchanged (same instance). Exceptions from inner propagate unrecorded.</summary>
     public async Task<ModelResult> RunAsync(ModelRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        AiBackend? backend = null;
+        AiSource? source = null;
         try
         {
-            backend = _settings().Backend;
+            source = _source();
         }
         catch (Exception ex)
         {
-            _log?.LogWarning("AI usage: couldn't read the backend ({Type}).", ex.GetType().Name);
+            _log?.LogWarning("AI usage: couldn't read the source ({Type}).", ex.GetType().Name);
         }
 
         var result = await _inner.RunAsync(request, ct).ConfigureAwait(false);
 
-        if (backend is { } b && IsRecorded(result))
+        if (source is { } b and not AiSource.None && IsRecorded(result))
         {
             try
             {

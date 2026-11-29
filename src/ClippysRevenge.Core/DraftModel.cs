@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace ClippysRevenge.Core;
 
@@ -201,41 +202,129 @@ public sealed record MeetingAsk(int? DurationMinutes, DateOnly? EarliestDate, Da
     }
 }
 
-/// <summary>Picks the backend from AiDraftingSettings.Backend on every call (SPEC 19.2, 19.3).</summary>
+/// <summary>Picks the source (saved key, environment key or Claude Code) on every call (SPEC 28.2, 19.3).
+/// A failure of the chosen source is the result: there is no fall-through.</summary>
 public sealed class DraftModelSwitch : IDraftModel
 {
     public const string ApiKeyUnavailableText = "✗ The API key backend isn't available in this version.";
 
     private readonly Func<AiDraftingSettings> _settings;
     private readonly IDraftModel _claudeCode;
-    private readonly IDraftModel? _apiKey;
+    private readonly IDraftModel? _savedKey;
+    private readonly IDraftModel? _environmentKey;
+    private readonly Func<bool> _hasSavedKey;
+    private readonly Func<bool> _hasEnvironmentKey;
+    private readonly Action<AiSource>? _sourceChanged;
+    private readonly ILogger? _log;
+    private int _lastSource = -1;      // AiSource of the last Check/Run that chose one other than None; -1 = none yet
+    private int _lastRunSource;        // last RunAsync source + 1; 0 = none yet
 
-    /// <exception cref="ArgumentNullException">settings or claudeCode is null.</exception>
-    public DraftModelSwitch(Func<AiDraftingSettings> settings, IDraftModel claudeCode, IDraftModel? apiKey)
+    /// <param name="savedKey">AnthropicApiModel over SettingsStore.LoadApiKey, or null.</param>
+    /// <param name="environmentKey">AnthropicApiModel over EnvironmentApiKey.Read (origin Environment), or null.</param>
+    /// <param name="hasSavedKey">True when a valid saved key exists. A throw counts as false.</param>
+    /// <param name="hasEnvironmentKey">EnvironmentApiKey.Read() is not null. A throw counts as false.</param>
+    /// <param name="sourceChanged">Called after a RunAsync whose source differs from the previous RunAsync's.
+    /// Exceptions from it are caught and logged (type name only).</param>
+    /// <exception cref="ArgumentNullException">settings, claudeCode, hasSavedKey or hasEnvironmentKey is null.</exception>
+    public DraftModelSwitch(Func<AiDraftingSettings> settings, IDraftModel claudeCode, IDraftModel? savedKey,
+        IDraftModel? environmentKey, Func<bool> hasSavedKey, Func<bool> hasEnvironmentKey,
+        Action<AiSource>? sourceChanged = null, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(claudeCode);
+        ArgumentNullException.ThrowIfNull(hasSavedKey);
+        ArgumentNullException.ThrowIfNull(hasEnvironmentKey);
         _settings = settings;
         _claudeCode = claudeCode;
-        _apiKey = apiKey;
+        _savedKey = savedKey;
+        _environmentKey = environmentKey;
+        _hasSavedKey = hasSavedKey;
+        _hasEnvironmentKey = hasEnvironmentKey;
+        _sourceChanged = sourceChanged;
+        _log = logger;
+    }
+
+    /// <summary>The source of the last CheckAsync or RunAsync that chose a source other than None; null before.</summary>
+    public AiSource? LastSource => Volatile.Read(ref _lastSource) is var v and >= 0 ? (AiSource)v : null;
+
+    /// <summary>AiSourceChooser.Choose(settings().Backend, hasSavedKey(), hasEnvironmentKey()). Never throws
+    /// (a throwing settings() gives ClaudeCode).</summary>
+    public AiSource ChooseSource()
+    {
+        AiBackend backend;
+        try
+        {
+            backend = _settings().Backend;
+        }
+        catch (Exception ex)
+        {
+            _log?.LogDebug("AI source: couldn't read the settings ({Type}).", ex.GetType().Name);
+            return AiSource.ClaudeCode;
+        }
+        return AiSourceChooser.Choose(backend, Probe(_hasSavedKey), Probe(_hasEnvironmentKey));
+    }
+
+    private bool Probe(Func<bool> f)
+    {
+        try
+        {
+            return f();
+        }
+        catch (Exception ex)
+        {
+            _log?.LogDebug("AI source: couldn't check for a key ({Type}).", ex.GetType().Name);
+            return false;
+        }
     }
 
     public Task<ModelStatus> CheckAsync(CancellationToken ct)
     {
-        if (_settings().Backend == AiBackend.ApiKey)
-            return _apiKey is null
-                ? Task.FromResult(new ModelStatus(false, ApiKeyUnavailableText))
-                : _apiKey.CheckAsync(ct);
-        return _claudeCode.CheckAsync(ct);
+        var source = ChooseSource();
+        if (source == AiSource.None) return Task.FromResult(new ModelStatus(false, AnthropicApiStatusTexts.NoKeyAnywhere));
+        Volatile.Write(ref _lastSource, (int)source);
+        switch (source)
+        {
+            case AiSource.SavedKey:
+                return _savedKey is null ? Unavailable() : _savedKey.CheckAsync(ct);
+            case AiSource.EnvironmentKey:
+                return _environmentKey is null ? Unavailable() : _environmentKey.CheckAsync(ct);
+            default:
+                return _claudeCode.CheckAsync(ct);
+        }
+
+        static Task<ModelStatus> Unavailable() => Task.FromResult(new ModelStatus(false, ApiKeyUnavailableText));
     }
 
     public Task<ModelResult> RunAsync(ModelRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (_settings().Backend == AiBackend.ApiKey)
-            return _apiKey is null
-                ? Task.FromResult<ModelResult>(new ModelResult.Failed(ModelFailure.NotInstalled, null))
-                : _apiKey.RunAsync(request, ct);
-        return _claudeCode.RunAsync(request, ct);
+        var source = ChooseSource();
+        if (source == AiSource.None) return Task.FromResult<ModelResult>(new ModelResult.NotSignedIn());
+        Volatile.Write(ref _lastSource, (int)source);
+        NoteRunSource(source);
+        var inner = source switch
+        {
+            AiSource.SavedKey => _savedKey,
+            AiSource.EnvironmentKey => _environmentKey,
+            _ => _claudeCode,
+        };
+        return inner is null
+            ? Task.FromResult<ModelResult>(new ModelResult.Failed(ModelFailure.NotInstalled, null))
+            : inner.RunAsync(request, ct);
     }
-}
+
+    private void NoteRunSource(AiSource source)
+    {
+        if (Interlocked.Exchange(ref _lastRunSource, (int)source + 1) == (int)source + 1) return;
+        _log?.LogInformation("AI drafts: using {Source}.", source.ToString());
+        if (_sourceChanged is null) return;
+        try
+        {
+            _sourceChanged(source);
+        }
+        catch (Exception ex)
+        {
+            _log?.LogDebug("AI source: the change callback failed ({Type}).", ex.GetType().Name);
+        }
+    }
+}
