@@ -49,13 +49,13 @@ public class AiUsageTests : IDisposable
         var zone = TestZones.Utc();
         SetNow(new DateTimeOffset(2026, 11, 14, 23, 50, 0, TimeSpan.Zero));
         var usage = new AiUsage(() => _ix, zone, _time, _log);
-        usage.Record(ModelCallKind.Draft, AiBackend.ClaudeCode, true, U);
+        usage.Record(ModelCallKind.Draft, AiSource.ClaudeCode, true, U);
         Assert.Equal(1, usage.Today().Calls);
 
         _time.Advance(TimeSpan.FromMinutes(20));
 
         Assert.Equal(AiUsageTotals.Zero, usage.Today());
-        usage.Record(ModelCallKind.Draft, AiBackend.ClaudeCode, true, U);
+        usage.Record(ModelCallKind.Draft, AiSource.ClaudeCode, true, U);
         Assert.Equal(1, usage.Today().Calls);
     }
 
@@ -64,9 +64,9 @@ public class AiUsageTests : IDisposable
     {
         SetNow(new DateTimeOffset(2026, 11, 14, 23, 50, 0, TimeSpan.Zero));
         var usage = new AiUsage(() => _ix, TestZones.Utc(), _time, _log);
-        usage.Record(ModelCallKind.Draft, AiBackend.ClaudeCode, true, U);
+        usage.Record(ModelCallKind.Draft, AiSource.ClaudeCode, true, U);
         _time.Advance(TimeSpan.FromMinutes(20));
-        usage.Record(ModelCallKind.Draft, AiBackend.ClaudeCode, true, U);
+        usage.Record(ModelCallKind.Draft, AiSource.ClaudeCode, true, U);
         Assert.Equal(1, usage.Today().Calls);
     }
 
@@ -136,9 +136,11 @@ public class AiUsageTests : IDisposable
     [Fact]
     public void BackendName_maps_and_rejects_unknown()
     {
-        Assert.Equal("cli", AiUsage.BackendName(AiBackend.ClaudeCode));
-        Assert.Equal("api", AiUsage.BackendName(AiBackend.ApiKey));
-        Assert.Throws<ArgumentOutOfRangeException>(() => AiUsage.BackendName((AiBackend)9));
+        Assert.Equal("cli", AiUsage.BackendName(AiSource.ClaudeCode));
+        Assert.Equal("api", AiUsage.BackendName(AiSource.SavedKey));
+        Assert.Equal("api", AiUsage.BackendName(AiSource.EnvironmentKey));
+        Assert.Throws<ArgumentOutOfRangeException>(() => AiUsage.BackendName(AiSource.None));
+        Assert.Throws<ArgumentOutOfRangeException>(() => AiUsage.BackendName((AiSource)9));
     }
 
     [Fact]
@@ -200,7 +202,7 @@ public class AiUsageTests : IDisposable
     public void Texts_Line()
     {
         var usage = new AiUsage(() => _ix, TestZones.Utc(), _time, _log);
-        usage.Record(ModelCallKind.Draft, AiBackend.ClaudeCode, true, U);
+        usage.Record(ModelCallKind.Draft, AiSource.ClaudeCode, true, U);
         var ai = new AiDraftingSettings();
 
         Assert.Null(AiUsageTexts.Line(null, usage));

@@ -48,8 +48,13 @@ reference material only.
   `.credentials.json`, the credential store), never calls any API with
   them, and never offers a claude.ai sign-in inside Clippy. It runs the
   user's own `claude` CLI headless (never with `--bare`, never through a
-  shell), or uses an Anthropic API key the user typed in (DPAPI-stored).
-  Sign-in state comes only from `claude auth status --json`. AI output
+  shell), or uses an Anthropic API key the user typed in (DPAPI-stored)
+  or set in the `ANTHROPIC_API_KEY` environment variable (read per call,
+  never stored without the user's click, never logged; user-approved
+  2026-11-28, SPEC §28). The CLI child process never receives
+  `ANTHROPIC_API_KEY`. Clippy may open a visible terminal running the
+  user's `claude` for sign-in, or Anthropic's official installer; it
+  never sees the sign-in. Sign-in state comes only from `claude auth status --json`. AI output
   only ever becomes a saved reply draft; the model gets no tools. A test
   scans the source for this.
 - **Attachment content never enters the index.** Only file names.

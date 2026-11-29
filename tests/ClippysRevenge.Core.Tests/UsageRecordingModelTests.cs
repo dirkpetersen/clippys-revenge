@@ -12,7 +12,7 @@ public class UsageRecordingModelTests : IDisposable
     private readonly ManualTimeProvider _time = new();
     private readonly FakeDraftModel _inner = new();
     private readonly CapturingLog _log = new();
-    private readonly AiDraftingSettings _settings = new();
+    private AiSource _source = AiSource.ClaudeCode;
 
     public UsageRecordingModelTests() => _ix = new EmailIndex(Path.Combine(_dir, "index.db"));
 
@@ -27,7 +27,7 @@ public class UsageRecordingModelTests : IDisposable
     private AiUsage Usage(Func<EmailIndex>? own = null) =>
         new(own ?? (() => _ix), TestZones.Utc(), _time, _log);
 
-    private UsageRecordingModel Wrap(AiUsage usage) => new(_inner, () => _settings, usage, _log);
+    private UsageRecordingModel Wrap(AiUsage usage) => new(_inner, () => _source, usage, _log);
 
     private static ModelRequest Req(ModelCallKind kind = ModelCallKind.Draft) =>
         new("SYS-SECRET", "USER-SECRET", DraftModel.ReplySchema, "m", "medium", TimeSpan.FromSeconds(10), 100, kind);
@@ -50,7 +50,7 @@ public class UsageRecordingModelTests : IDisposable
         var usage = Usage();
         var inner = OkWith(new TokenUsage(10, 5, 100, 0));
         _inner.Enqueue(inner);
-        _settings.Backend = AiBackend.ClaudeCode;
+        _source = AiSource.ClaudeCode;
 
         var r = await Wrap(usage).RunAsync(Req(ModelCallKind.Manual), TestContext.Current.CancellationToken);
 
@@ -60,12 +60,59 @@ public class UsageRecordingModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Api_backend_is_recorded_as_api()
+    public async Task Key_sources_are_recorded_as_api()
+    {
+        foreach (var source in new[] { AiSource.SavedKey, AiSource.EnvironmentKey })
+        {
+            _inner.Enqueue(OkWith(new TokenUsage(1, 1, null, null)));
+            _source = source;
+            await Wrap(Usage()).RunAsync(Req(), TestContext.Current.CancellationToken);
+        }
+        Assert.Equal(["api", "api"], Rows().Select(r => r.backend));
+    }
+
+    [Fact]
+    public async Task Usage_is_recorded_under_the_source_of_the_inner_model_actually_invoked()
+    {
+        var hasSaved = true;
+        var saved = new FakeDraftModel
+        {
+            OnRun = (_, _) =>
+            {
+                hasSaved = false;   // the world changes while the call is running
+                return Task.FromResult<ModelResult>(OkWith(new TokenUsage(1, 1, null, null)));
+            },
+        };
+        var usage = Usage();
+        var cli = new UsageRecordingModel(new FakeDraftModel(), () => AiSource.ClaudeCode, usage, _log);
+        var savedWrapped = new UsageRecordingModel(saved, () => AiSource.SavedKey, usage, _log);
+        var env = new UsageRecordingModel(new FakeDraftModel(), () => AiSource.EnvironmentKey, usage, _log);
+        var sw = new DraftModelSwitch(() => new AiDraftingSettings(), cli, savedWrapped, env, () => hasSaved, () => false);
+
+        await sw.RunAsync(Req(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(AiSource.ClaudeCode, sw.ChooseSource());
+        Assert.Equal(["api"], Rows().Select(r => r.backend));
+    }
+
+    [Fact]
+    public async Task Check_through_the_switch_records_nothing()
+    {
+        var usage = Usage();
+        var sw = new DraftModelSwitch(() => new AiDraftingSettings(),
+            new UsageRecordingModel(new FakeDraftModel(), () => AiSource.ClaudeCode, usage, _log),
+            null, null, () => false, () => false);
+        await sw.CheckAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(Rows());
+    }
+    [Fact]
+    public async Task Source_None_records_nothing()
     {
         _inner.Enqueue(OkWith(new TokenUsage(1, 1, null, null)));
-        _settings.Backend = AiBackend.ApiKey;
-        await Wrap(Usage()).RunAsync(Req(), TestContext.Current.CancellationToken);
-        Assert.Equal("api", Assert.Single(Rows()).backend);
+        _source = AiSource.None;
+        var r = await Wrap(Usage()).RunAsync(Req(), TestContext.Current.CancellationToken);
+        Assert.IsType<ModelResult.Ok>(r);
+        Assert.Empty(Rows());
     }
 
     [Theory]
@@ -137,11 +184,11 @@ public class UsageRecordingModelTests : IDisposable
     }
 
     [Fact]
-    public async Task A_throwing_settings_func_skips_recording_with_a_warning()
+    public async Task A_throwing_source_func_skips_recording_with_a_warning()
     {
         var usage = Usage();
         _inner.Enqueue(OkWith(new TokenUsage(1, 1, null, null)));
-        var m = new UsageRecordingModel(_inner, () => throw new InvalidOperationException("x"), usage, _log);
+        var m = new UsageRecordingModel(_inner, (Func<AiSource>)(() => throw new InvalidOperationException("x")), usage, _log);
         var r = await m.RunAsync(Req(), TestContext.Current.CancellationToken);
         Assert.IsType<ModelResult.Ok>(r);
         Assert.Empty(Rows());

@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace ClippysRevenge.Core;
 
-public enum AiBackend { ClaudeCode, ApiKey }
+public enum AiBackend { ClaudeCode, ApiKey, Auto }
 
 /// <summary>SPEC 19.2. Mutable settings data; deep-copied with Settings.Clone/CopyFrom.</summary>
 public sealed partial class AiDraftingSettings
@@ -31,7 +31,11 @@ public sealed partial class AiDraftingSettings
     public bool Enabled { get; set; }
     public DateTimeOffset? ConsentedAtUtc { get; set; }
     public DateTimeOffset? EnabledAtUtc { get; set; }
-    public AiBackend Backend { get; set; } = AiBackend.ClaudeCode;
+    public const string BackendMessage = "Must be Auto, ClaudeCode or ApiKey.";
+    public AiBackend Backend { get; set; } = AiBackend.Auto;
+
+    /// <summary>Internal (SPEC 28.5): true once the backend was chosen in the UI or migrated. Not in the Settings window.</summary>
+    public bool BackendChosen { get; set; }
     public string Model { get; set; } = DefaultModel;
     public string Effort { get; set; } = DefaultEffort;
     public int DailyCap { get; set; } = DefaultDailyCap;
@@ -120,7 +124,7 @@ public sealed partial class AiDraftingSettings
         void Add(string f, string m) => e.Add(new SettingsError($"{FieldPrefix}.{f}", m));
 
         if (Enabled && ConsentedAtUtc is null) Add("Enabled", ConsentRequiredMessage);
-        if (!Enum.IsDefined(Backend)) Add("Backend", "Must be ClaudeCode or ApiKey.");
+        if (!Enum.IsDefined(Backend)) Add("Backend", BackendMessage);
         if (!IsValidModelName(Model))
             Add("Model", ModelMessage);
         if (Effort is null || !Efforts.Contains(Effort, StringComparer.Ordinal))
@@ -180,6 +184,25 @@ public sealed partial class AiDraftingSettings
         if (!string.Equals(Model, LegacyDefaultModel, StringComparison.Ordinal)) return false;
         Model = DefaultModel;
         return true;
+    }
+
+    /// <summary>SPEC 28.5. Sets Backend and BackendChosen = true.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">backend isn't a defined AiBackend. Nothing changes.</exception>
+    public void ChooseBackend(AiBackend backend)
+    {
+        if (!Enum.IsDefined(backend)) throw new ArgumentOutOfRangeException(nameof(backend));
+        Backend = backend;
+        BackendChosen = true;
+    }
+
+    /// <summary>SPEC 28.5. When BackendChosen is false: sets it true and returns true (the caller saves); if Backend == ClaudeCode and
+    /// !apiKeyFileExists, also sets Backend = Auto. When already chosen, returns false. Never throws.</summary>
+    internal bool MigrateBackend(bool apiKeyFileExists)
+    {
+        if (BackendChosen) return false;
+        BackendChosen = true;
+        if (Backend == AiBackend.ClaudeCode && !apiKeyFileExists) Backend = AiBackend.Auto;
+        return true;   // BackendChosen flipped, so the caller saves (a kept ClaudeCode must not be migrated again later)
     }
 
     /// <summary>After deserialization: null Model/Effort become defaults, null lists become [], null ClaudeCliPath becomes "". Null list entries stay (Validate reports them).</summary>

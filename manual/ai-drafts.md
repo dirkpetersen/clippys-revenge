@@ -47,40 +47,215 @@ drafts together. Click it to open Drafts.
 
 ## Set up
 
-You need one of two ways to reach Claude. Pick one in Settings, **AI drafts**.
+Clippy can reach Claude in two ways: with an **Anthropic API key**, or with **Claude
+Code** on this PC. Since version 0.1.4 it asks for an API key first, and helps you with
+Claude Code only if you say you don't want to use a key. The easiest start is the
+[setup window](#the-setup-window).
 
-### Claude Code on this PC (default)
+### Which one Clippy uses
 
-Uses your own Claude Code, signed in with your Claude plan.
+Under **Use** in Settings, **AI drafts**, you choose:
+
+- **Automatic: the saved API key, else ANTHROPIC_API_KEY, else Claude Code** (the
+  default since version 0.1.4)
+- **Claude Code on this PC (your Claude subscription)**
+- **Anthropic API key**
+
+With **Automatic**, Clippy picks, in this order, on every call:
+
+1. the API key **saved in Clippy**,
+2. the API key in the **`ANTHROPIC_API_KEY`** environment variable,
+3. **Claude Code** on this PC.
+
+The first one that exists is used. Clippy does **not** fall back to the next one when
+that source fails: if the saved key is rejected, you see that, and Clippy doesn't quietly
+switch to Claude Code (and with it, to a different bill). **Anthropic API key** uses the
+same order but without Claude Code: with no saved key and no variable, nothing is
+used and the status line says `✗ No API key saved and ANTHROPIC_API_KEY isn't set.`
+**Claude Code on this PC** always uses Claude Code and never looks at a key.
+
+The tray's **AI drafts** menu shows which one is in use once a draft or a check has run:
+`Uses the saved API key`, `Uses the API key from ANTHROPIC_API_KEY` or `Uses Claude Code`.
+Whenever the source changes, the Activity window says so: `AI drafts now use the saved API key`,
+`AI drafts now use the API key from ANTHROPIC_API_KEY` or `AI drafts now use Claude Code`.
+
+**If you had Claude Code selected before 0.1.4:** the old default was Claude Code. Once,
+at the first start of 0.1.4, a stored `ClaudeCode` choice becomes **Automatic**, unless
+you had saved an API key before (then you had tried the key and gone back, so Claude
+Code stays). **Anthropic API key** stays as it was. After that, anything you choose
+yourself in Settings or in the setup window is kept.
+
+### The setup window
+
+The window **Set up AI drafts** opens by itself the **first time Clippy runs**, and only when AI drafting could be set up (not, for example, if Clippy's index couldn't be opened). If you
+updated from an older version it does not open by itself; open it from the tray with
+**AI drafts**, **Set up AI…**. It never turns AI drafts on. It has three pages, and
+every choice applies the moment you click it, so closing the window loses nothing.
+
+**Page 1, Anthropic API key.** It reads: `Clippy writes reply drafts with Claude. It can
+use an Anthropic API key or Claude Code on this PC.` and, in gray, `API keys are billed
+per token to the Anthropic API account the key belongs to, not to a Claude subscription.`
+A line then tells you what Clippy found:
+
+| Situation | The line says |
+|---|---|
+| Nothing set up | `Paste your Anthropic API key, or use Claude Code instead.` |
+| `ANTHROPIC_API_KEY` is set, no key saved | `ANTHROPIC_API_KEY is set on this PC: sk-ant-…a1b2. Store this key in Clippy, or paste a different key.` (a mask: the start and the last four characters) |
+| `ANTHROPIC_API_KEY` is set but isn't a key | `ANTHROPIC_API_KEY is set, but it doesn't look like an API key, so Clippy ignores it. Paste your Anthropic API key, or use Claude Code instead.` |
+| A key is saved | `A key is saved in Clippy.` Followed by `It's the same key as ANTHROPIC_API_KEY.`, or the mask of a different one, when the variable is set |
+| A key is saved and `ANTHROPIC_API_KEY` is set but isn't a key | `A key is saved in Clippy. ANTHROPIC_API_KEY is set, but it doesn't look like an API key, so Clippy ignores it.` |
+| The saved key can't be read | `The saved key can't be read. Paste it again.` |
+
+Buttons on this page:
+
+- **Store this key in Clippy** copies the key from `ANTHROPIC_API_KEY` into Clippy's own
+  encrypted store, then sets **Automatic** and checks it. (If the variable is gone by
+  then, the page says `ANTHROPIC_API_KEY isn't set any more.`)
+- **Use this key** is for a saved key: it sets **Automatic** and goes to the last page.
+- The key box, labelled `API key:` (or `Or paste a different key:`), and **Save key**:
+  paste a key and save it. That also sets **Automatic** and checks the key.
+- **Check** asks the API for its model list, which uses no tokens. It checks the saved
+  key, or, with none, the key from the variable.
+- **I don't want to use an API key** sets **Claude Code on this PC** and goes to page 2.
+  A key you saved earlier stays saved; Settings can remove it.
+- **Next** (once a key is saved) goes to the last page.
+
+**Page 2, Claude Code for Windows.** Only after you decline a key. It reads: `Clippy can
+use Claude Code on this PC instead. Sign in with your organization's Claude account (for
+example Claude for Enterprise). Clippy never sees your sign-in.` What you see depends on
+what Clippy finds:
+
+| Situation | Status line | Button |
+|---|---|---|
+| Claude Code isn't installed | `Claude Code isn't installed on this PC.` | **Install Claude Code** |
+| Installed, Clippy is checking | `Checking…` | none |
+| Installed and signed in | the check mark line, for example `✓ Claude Code 2.1.323 · signed in (…)` | none |
+| Installed, not signed in | the status from the check | **Sign in to Claude Code** |
+
+- **Install Claude Code** opens a PowerShell window that runs Anthropic's installer.
+  The page shows the command before you click, and offers **Copy** so you can run it
+  yourself:
+
+  ```
+  irm https://claude.ai/install.ps1 | iex
+  ```
+
+  Clippy runs it only when you click, in a window you can see, under your own
+  PowerShell execution policy. When it finishes, press **Re-check**. The installer
+  puts `claude.exe` in `%USERPROFILE%\.local\bin`, where Clippy looks, so no restart is
+  needed.
+- **Sign in to Claude Code** opens a Claude Code window. **You sign in there, with your
+  organization's Claude account**, type `/exit` when you're done, and press
+  **Re-check**. Clippy doesn't read that window, wait for it or look at any file it
+  writes.
+- **Re-check** looks for Claude Code again and asks it whether you are signed in.
+- **Back** and **Next** move between pages. If something doesn't start, the page says
+  `Couldn't open Claude Code.` or `Couldn't start the installer. Run the command in
+  PowerShell yourself.`
+- The link **Claude Code setup guide** opens
+  [Anthropic's setup guide](https://code.claude.com/docs/en/setup).
+
+**Page 3, Done.** It says what Clippy will use (`Clippy will use the API key saved in
+Clippy.`, `Clippy will use the API key from ANTHROPIC_API_KEY.`, `Clippy will use Claude
+Code on this PC.` or `Clippy will use Claude Code once it's installed and signed in.`),
+whether AI drafts are on (`AI drafts are on.` or `AI drafts stay off until you turn them on.`) and
+`You can open this window again from the tray: AI drafts → Set up AI…`. **Turn on AI
+drafts…** (only while they are off) does the same as the tray item **Draft replies
+automatically**: it shows the [consent dialog](#consent-and-what-is-sent) and checks
+Claude. **Close** ends the window.
+
+The window never runs a check on its own screen thread, so it stays responsive. Logs
+record only the name of the action (`StoreEnvironmentKey`, `SaveKey`, `UseSavedKey`,
+`Decline`, `SignIn` or `Install`), never a key, a mask or a status text.
+
+### An API key
+
+Open Settings, **AI drafts**, paste the key into the key box and press **Save key**.
+The key is stored encrypted with Windows DPAPI for your Windows user and is never
+written to settings or logs.
+
+- **The key box shows `************`** (twelve stars) while a key is saved. That is a
+  fixed placeholder, not part of your key; nothing derived from the key is ever shown.
+  Typed text also shows as stars. When you click into the box the placeholder is
+  selected, so typing replaces it. Leaving the placeholder alone and pressing **Save
+  key** changes nothing, and it is never saved as a key. A click into the box or a paste
+  clears the placeholder, so it can't end up inside a key. A key can't contain `*` and
+  needs at least 20 characters.
+- **Remove key…** asks `Remove the saved API key?` and then deletes the key. The box is
+  empty afterwards. This is the only way to remove a key.
+- **Check** reads the model list from the API, which uses no tokens. The status says
+  where the key comes from: `✓ Saved API key works (<model>)` or
+  `✓ API key from ANTHROPIC_API_KEY works (<model>)`; a rejected key reads
+  `✗ The saved API key was rejected (HTTP 401).` or `✗ The API key from
+  ANTHROPIC_API_KEY was rejected (HTTP 401).`
+- Clippy talks only to `api.anthropic.com`.
+
+### The `ANTHROPIC_API_KEY` variable
+
+Since version 0.1.4 Clippy can use a key from the Windows environment variable
+`ANTHROPIC_API_KEY`. That is the only variable it reads, and it reads nothing else
+about Anthropic or Claude from the environment.
+
+- **Where it looks.** For every draft and check, first the environment Clippy itself
+  was started with, then, if that is empty, your **user** environment variables (the
+  ones set in Windows under *Edit environment variables for your account*). A value in
+  the first place wins, even if it is not a valid key.
+- **When a change takes effect.** The variable is read each time it's needed. A value Clippy was started with (the process environment it inherited at start) is read at start, so restart Clippy after changing or removing it. A variable first set in the Windows user environment after Clippy started, and absent from the process environment, is seen at the next call.
+- **Not stored.** Clippy doesn't copy the variable anywhere. It is never saved, logged
+  or shown in full; Settings and the setup window show only a mask such as
+  `ANTHROPIC_API_KEY: sk-ant-…a1b2`, with ` (the same key is saved)` when it is also
+  saved in Clippy.
+- **Not a key.** If the value doesn't look like an API key, Clippy ignores it and the
+  Settings line says `ANTHROPIC_API_KEY is set, but it doesn't look like an API key, so
+  Clippy ignores it.` With **Automatic** and no saved key, Clippy then falls back to
+  Claude Code; with **Anthropic API key** you get `✗ No API key saved and
+  ANTHROPIC_API_KEY isn't set.`
+- **Store in Clippy** (a button under the key in Settings, shown when the variable holds
+  a valid key that isn't saved yet) saves it as if you had pasted it, so it keeps
+  working when the variable is later removed. It leaves your **Use** choice alone.
+
+### Claude Code on this PC
+
+Uses your own Claude Code, signed in with your Claude subscription or your
+organization's Claude account. Use the setup window above, or do it by hand:
 
 1. [Install Claude Code](https://claude.com/claude-code).
 2. Open a terminal, run `claude` and sign in. **You sign in yourself.** Clippy never
    signs in for you, never offers a claude.ai login, and never reads your Claude
    credentials. It only asks `claude auth status --json` whether you are signed in.
 3. In the tray, right-click, **AI drafts**, **AI drafts settings…**. Under **Use**,
-   keep **Claude Code on this PC (your Claude subscription)** and press **Check**.
+   choose **Claude Code on this PC (your Claude subscription)** and press **Check**.
    The status line should show a check mark, for example
    `✓ Claude Code 2.1.323 · signed in (<sign-in method>, <plan>)`, with what
    `claude auth status` reports in the brackets.
 
 Clippy runs `claude` headless, without a shell, with no tools for the model, and
-never with `--bare`. It looks for `claude.exe` on your `PATH`, then in
+never with `--bare`. **It never gives `claude` your `ANTHROPIC_API_KEY`:** the variable
+is removed from the environment of every `claude` process Clippy starts (status checks,
+drafts, style updates, and the sign-in window of the setup), so Claude Code can't
+silently switch to API billing because of a variable you set for something else. Every
+other variable is passed on as before. It looks for `claude.exe` on your `PATH`, then in
 `%USERPROFILE%\.local\bin`, then for an npm install of Claude Code
 (`%APPDATA%\npm\node_modules\@anthropic-ai\claude-code\cli.js`, run with the
 `node.exe` on your `PATH`). Script shims (`.cmd`, `.bat`, `.ps1`) are never run. If
 yours is somewhere else, set **Claude Code path (optional)** to the full path of
 `claude.exe` or of Claude Code's `cli.js`.
 
-### Anthropic API key
-
-Choose **Anthropic API key**, paste the key and press **Save key**. The key is stored
-encrypted with Windows DPAPI for your Windows user, is never shown again, and is
-never written to settings or logs. **Remove key** deletes it. Press **Check**: it
-reads the model list from the API, which uses no tokens. Clippy talks only to
-`api.anthropic.com`, and never uses a key from environment variables.
-
 Either way, Clippy never reads Claude Code's stored sign-in and never asks you to
 sign in to claude.ai inside Clippy.
+
+### What it costs: API key or Claude Code
+
+The two ways are billed differently:
+
+- **An API key** is billed **per token**, to the Anthropic API account the key belongs
+  to. It is not covered by a Claude subscription.
+- **Claude Code** uses your **Claude subscription**, or your organization's Claude
+  account (for example Claude for Enterprise), and its usage limits.
+
+Clippy shows a **token tally** for both (see [Token tally](#token-tally)). If you want
+drafts on your subscription, choose **Claude Code on this PC**, or leave **Automatic**
+and make sure neither a saved key nor `ANTHROPIC_API_KEY` is set.
 
 ### Model, effort and cost
 
@@ -97,10 +272,10 @@ How the alias is resolved depends on the way you reach Claude:
 
 - **Claude Code:** the alias is passed to `claude`, which picks its newest model of
   that family.
-- **API key:** the API needs a concrete model name, so Clippy asks the API for the
+- **API key (saved or from `ANTHROPIC_API_KEY`):** the API needs a concrete model name, so Clippy asks the API for the
   list of models available to your key and takes the newest active model of that
   family. It remembers the answer for 24 hours (in memory only). **Check** always
-  looks it up fresh and shows, for example, `✓ API key works (opus → <model name>)`.
+  looks it up fresh and shows, for example, `✓ Saved API key works (opus → <model name>)` (or `✓ API key from ANTHROPIC_API_KEY works (opus → <model name>)`).
   If the lookup fails (not because of a rejected key), Clippy uses a built-in
   fallback model, logs a warning without any key or mail text, and tries the lookup
   again after 10 minutes. Saving or removing the key, and pressing **Check**, also

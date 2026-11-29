@@ -31,6 +31,10 @@ public sealed class AnthropicApiModel : IDraftModel, IDisposable
     private readonly AnthropicModelResolver _resolver;
     private int _disposed;
 
+    /// <summary>Only selects status texts (SPEC 28.4). The key still comes only from loadApiKey.</summary>
+    public ApiKeyOrigin Origin { get; }
+
+    /// <param name="origin">Only selects status texts (SPEC 28.4). The key still comes only from loadApiKey.</param>
     /// <param name="settings">Read by CheckAsync for Model only. RunAsync uses request.Model/Effort.</param>
     /// <param name="loadApiKey">Called once per RunAsync/CheckAsync; App passes SettingsStore.LoadApiKey.
     /// Null, a throw, or a value failing SettingsStore.IsValidApiKeyFormat all mean "no key".</param>
@@ -38,8 +42,10 @@ public sealed class AnthropicApiModel : IDraftModel, IDisposable
     /// A passed handler is never disposed by this class.</param>
     /// <exception cref="ArgumentNullException">settings or loadApiKey is null.</exception>
     public AnthropicApiModel(Func<AiDraftingSettings> settings, Func<string?> loadApiKey,
-        HttpMessageHandler? handler = null, TimeProvider? time = null, ILogger? logger = null)
+        HttpMessageHandler? handler = null, TimeProvider? time = null, ILogger? logger = null,
+        ApiKeyOrigin origin = ApiKeyOrigin.Saved)
     {
+        Origin = origin;
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _loadApiKey = loadApiKey ?? throw new ArgumentNullException(nameof(loadApiKey));
         if (handler is null)
@@ -159,7 +165,7 @@ public sealed class AnthropicApiModel : IDraftModel, IDisposable
             return (new ModelStatus(false, AnthropicApiStatusTexts.ModelUnavailable(model)), "ModelUnavailable", null);
 
         var key = SafeLoadKey();
-        if (key is null) return (new ModelStatus(false, AnthropicApiStatusTexts.NoKey), "NoKey", null);
+        if (key is null) return (new ModelStatus(false, AnthropicApiStatusTexts.NoKeyFor(Origin)), "NoKey", null);
 
         if (ModelAliases.IsAlias(model))
         {
@@ -168,9 +174,9 @@ public sealed class AnthropicApiModel : IDraftModel, IDisposable
             return r.Kind switch
             {
                 ModelResolutionKind.Resolved =>
-                    (new ModelStatus(true, AnthropicApiStatusTexts.ReadyAlias(model, r.Model)), "Ready", 200),
+                    (new ModelStatus(true, AnthropicApiStatusTexts.ReadyAlias(model, r.Model, Origin)), "Ready", 200),
                 ModelResolutionKind.Rejected =>
-                    (new ModelStatus(false, AnthropicApiStatusTexts.Rejected(r.HttpStatus ?? 401)), "Rejected", r.HttpStatus),
+                    (new ModelStatus(false, AnthropicApiStatusTexts.Rejected(r.HttpStatus ?? 401, Origin)), "Rejected", r.HttpStatus),
                 _ => (new ModelStatus(false, AnthropicApiStatusTexts.NoAnswer), "NoAnswer", null),
             };
         }
@@ -183,14 +189,14 @@ public sealed class AnthropicApiModel : IDraftModel, IDisposable
         {
             using var resp = await client.WithRawResponse.Models.Retrieve(model, cancellationToken: linked.Token)
                 .ConfigureAwait(false);
-            return (new ModelStatus(true, AnthropicApiStatusTexts.Ready(model)), "Ready", 200);
+            return (new ModelStatus(true, AnthropicApiStatusTexts.Ready(model, Origin)), "Ready", 200);
         }
         catch (AnthropicApiException e)
         {
             var code = (int)e.StatusCode;
             return code switch
             {
-                401 or 403 => (new ModelStatus(false, AnthropicApiStatusTexts.Rejected(code)), "Rejected", code),
+                401 or 403 => (new ModelStatus(false, AnthropicApiStatusTexts.Rejected(code, Origin)), "Rejected", code),
                 400 or 404 => (new ModelStatus(false, AnthropicApiStatusTexts.ModelUnavailable(model)), "ModelUnavailable", code),
                 _ => (new ModelStatus(false, AnthropicApiStatusTexts.NoAnswer), "NoAnswer", code),
             };
@@ -381,12 +387,28 @@ public sealed class AnthropicApiModel : IDraftModel, IDisposable
 
 public static class AnthropicApiStatusTexts
 {
-    public const string NoKey = "\u2717 No API key saved.";
-    public const string NoAnswer = "\u2717 api.anthropic.com didn't answer.";
-    public static string Ready(string model) => $"\u2713 API key works ({model})";
-    public static string ReadyAlias(string alias, string id) => $"\u2713 API key works ({alias} \u2192 {id})";
-    public static string Rejected(int httpStatus) => $"\u2717 The API key was rejected (HTTP {httpStatus}).";
-    public static string ModelUnavailable(string model) => $"\u2717 The model \"{model}\" isn't available with this key.";
+    public const string NoKey = "✗ No API key saved.";
+    public static readonly string NoEnvironmentKey = $"✗ {EnvironmentApiKey.VariableName} isn't set.";
+    public static readonly string NoKeyAnywhere = $"✗ No API key saved and {EnvironmentApiKey.VariableName} isn't set.";
+    public const string NoAnswer = "✗ api.anthropic.com didn't answer.";
+
+    private static readonly string FromEnvironment = $"API key from {EnvironmentApiKey.VariableName}";
+
+    public static string NoKeyFor(ApiKeyOrigin origin) => origin == ApiKeyOrigin.Environment ? NoEnvironmentKey : NoKey;
+
+    public static string Ready(string model, ApiKeyOrigin origin = ApiKeyOrigin.Saved) =>
+        $"✓ {Subject(origin)} works ({model})";
+
+    public static string ReadyAlias(string alias, string id, ApiKeyOrigin origin = ApiKeyOrigin.Saved) =>
+        $"✓ {Subject(origin)} works ({alias} → {id})";
+
+    public static string Rejected(int httpStatus, ApiKeyOrigin origin = ApiKeyOrigin.Saved) =>
+        $"✗ The {(origin == ApiKeyOrigin.Environment ? FromEnvironment : "saved API key")} was rejected (HTTP {httpStatus}).";
+
+    public static string ModelUnavailable(string model) => $"✗ The model \"{model}\" isn't available with this key.";
+
+    private static string Subject(ApiKeyOrigin origin) =>
+        origin == ApiKeyOrigin.Environment ? FromEnvironment : "Saved API key";
 }
 
 /// <summary>Reduces a JSON schema to what structured outputs accept (SPEC 19.3). Pure.</summary>

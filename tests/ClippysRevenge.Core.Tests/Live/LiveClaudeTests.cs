@@ -89,7 +89,7 @@ public sealed class LiveClaudeTests(LiveOutlook fx)
         using var indexes = new MailboxIndexes(Path.Combine(fx.TempRoot, "usage-index"), []);
         var usage = new AiUsage(() => indexes.For(""), TimeZoneInfo.Local);
         usage.Load();
-        var rec = new UsageRecordingModel(cli, () => settings, usage);
+        var rec = new UsageRecordingModel(cli, () => AiSource.ClaudeCode, usage);
         var start = DateTimeOffset.UtcNow;
 
         var request = new ModelRequest(

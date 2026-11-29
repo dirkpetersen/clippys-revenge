@@ -260,8 +260,26 @@ public class SafetySourceScanTests
     [Fact]
     public void ProcessStart_OnlyInOutlookLauncher_AndLauncherUsesNoCom()
     {
-        AssertNone(Find(f => f.Code, @"\bProcess\s*\.\s*Start\b|\bShellExecute\w*\s*\(", f => f.Rel == Launcher || f.Rel == TrayFile || f.Rel == ClaudeCliFile || f.Rel == RestarterFile || f.Rel == NotepadFile),
-            "Only OutlookLauncher.cs, FactsNotepad.cs (notepad.exe), TrayApp.cs (ShellOpen: folders, the skill file, the manual link), ClaudeCli.cs and UpdateRestarter.cs (the update handover) may start a process.");
+        AssertNone(Find(f => f.Code, @"\bProcess\s*\.\s*Start\b|\bShellExecute\w*\s*\(", f => f.Rel == Launcher || f.Rel == TrayFile || f.Rel == ClaudeCliFile || f.Rel == RestarterFile || f.Rel == NotepadFile || f.Rel == SetupLauncherFile),
+            "Only OutlookLauncher.cs, FactsNotepad.cs (notepad.exe), TrayApp.cs (ShellOpen: folders, the skill file, the manual link), ClaudeCli.cs, ClaudeSetupLauncher.cs (visible sign-in console / installer window) and UpdateRestarter.cs (the update handover) may start a process.");
+
+        // ClaudeSetupLauncher (SPEC 28.9): a visible console, no shell, no output read, no sign-in text of its own.
+        var sl = Scan.Value.Files.SingleOrDefault(f => f.Rel == SetupLauncherFile);
+        Assert.NotNull(sl);
+        Assert.Single(Regex.Matches(sl!.Code, @"\bProcess\s*\.\s*Start\b"));
+        Assert.Matches(@"UseShellExecute\s*=\s*false", sl.Code);
+        Assert.DoesNotMatch(@"UseShellExecute\s*=\s*true", sl.Code);
+        Assert.Matches(@"CreateNoWindow\s*=\s*false", sl.Code);
+        Assert.DoesNotMatch(@"\.Arguments\b|\bVerb\s*=|\bRedirect\w+\s*=|\bWaitForExit\b|\bStandard(Output|Error|Input)\b", sl.Code);
+        Assert.Matches(@"Environment\s*\.\s*Remove\s*\(\s*EnvironmentApiKey\s*\.\s*VariableName\s*\)", sl.Code);
+        Assert.Matches(@"Environment\s*\.\s*SystemDirectory", sl.Code);
+        Assert.Matches(@"AiSetupTexts\s*\.\s*InstallCommand", sl.Code);
+        var bannedLiterals = new[] { "auth", "--bare", "login", "status" };
+        var slLits = sl.Literals.Select(l => l[(l.IndexOf('|') + 1)..]).ToList();
+        AssertNone(slLits.Where(t => bannedLiterals.Contains(t, StringComparer.OrdinalIgnoreCase) || t.Contains("claude.ai", StringComparison.OrdinalIgnoreCase)).ToList(),
+            "ClaudeSetupLauncher passes no claude subcommand and holds no claude.ai literal.");
+        Assert.True(IsAiFile(SetupLauncherFile));
+        Assert.Contains(Scan.Value.Files.Where(f => IsAiFile(f.Rel)), f => f.Rel == SetupLauncherFile);
         // TrayApp.ShellOpen hands one path or URL to the shell (not Outlook); it is the only other Process.Start.
         var tray = Scan.Value.Files.Single(f => f.Rel == TrayFile);
         Assert.Single(Regex.Matches(tray.Code, @"\bProcess\s*\.\s*Start\b"));
@@ -292,7 +310,8 @@ public class SafetySourceScanTests
         Assert.Matches(@"Path\s*\.\s*GetFullPath\s*\(\s*paths\s*\.\s*ExePath\s*\)", r.Code);
     }
 
-    private const string NotepadFile = "src/ClippysRevenge.App/Tray/FactsNotepad.cs";
+    private const string SetupLauncherFile = "src/ClippysRevenge.App/Tray/ClaudeSetupLauncher.cs";
+    private const string NotepadFile ="src/ClippysRevenge.App/Tray/FactsNotepad.cs";
     private const string RestarterFile = "src/ClippysRevenge.App/UpdateRestarter.cs";
     private const string UpdateInstallFile = "src/ClippysRevenge.Core/UpdateInstall.cs";
     private const string KillRegex = @"\.\s*Kill\s*\(";
@@ -370,33 +389,61 @@ public class SafetySourceScanTests
         Assert.DoesNotMatch(@"\bDllImport\b|\bLibraryImport\b", f.Code);
     }
 
+    private static readonly Regex KeyBoxRhs = new(@"\G\s*(""""\s*;|ApiKeyField\s*\.\s*(Placeholder\s*;|TextFor\s*\())");
+
     [Fact]
     public void AiUi_NeverSignsInAndNeverShowsTheKey()
     {
         const string TrayDir = "src/ClippysRevenge.App/Tray/";
         var ui = Scan.Value.Files.Where(f => f.Rel.StartsWith(TrayDir, StringComparison.Ordinal)
-            || f.Rel == "src/ClippysRevenge.Core/AiDraftsUi.cs").ToList();
+            || f.Rel == "src/ClippysRevenge.Core/AiDraftsUi.cs"
+            || f.Rel == "src/ClippysRevenge.Core/AiSetup.cs").ToList();
         Assert.NotEmpty(ui);
         Assert.Contains(ui, f => f.Rel.EndsWith("AiDraftsUi.cs", StringComparison.Ordinal));
+        Assert.Contains(ui, f => f.Rel == "src/ClippysRevenge.Core/AiSetup.cs");
 
+        const string InstallerLiteral = "irm https://claude.ai/install.ps1 | iex";
         var bad = new List<string>();
+        var installerHits = 0;
         foreach (var f in ui)
             foreach (var lit in f.Literals)
             {
                 var text = lit[(lit.IndexOf('|') + 1)..];
-                if (Regex.IsMatch(text, @"(?i)claude\.ai|\blogin\b|/login|setup-token|oauth")) bad.Add($"{f.Rel}: \"{text}\"");
+                if (!Regex.IsMatch(text, @"(?i)claude\.ai|\blogin\b|/login|setup-token|oauth")) continue;
+                if (f.Rel == "src/ClippysRevenge.Core/AiSetup.cs" && text == InstallerLiteral) { installerHits++; continue; }
+                bad.Add($"{f.Rel}: \"{text}\"");
             }
+        Assert.Equal(1, installerHits);
         AssertNone(bad, "AI UI strings must never mention a sign-in (claude.ai, login, setup-token, oauth).");
 
         var trayFiles = ui.Where(f => f.Rel.StartsWith(TrayDir, StringComparison.Ordinal)).ToList();
-        AssertNone(trayFiles.Where(f => Regex.IsMatch(f.Code, @"\bLoadApiKey\b|\bCachedApiKey\b")).Select(f => f.Rel).ToList(),
-            "Tray code never reads the API key: only Program calls LoadApiKey.");
+        // ClaudeSetupLauncher names EnvironmentApiKey.VariableName only, to strip the variable from the child's environment.
+        AssertNone(trayFiles.Where(f => f.Rel != SetupLauncherFile && Regex.IsMatch(f.Code, @"\bLoadApiKey\b|\bCachedApiKey\b|\bEnvironmentApiKey\b")).Select(f => f.Rel).ToList(),
+            "Tray code never reads the API key: only Program calls LoadApiKey and EnvironmentApiKey.");
+        AssertNone(trayFiles.Where(f => f.Rel == SetupLauncherFile && Regex.IsMatch(f.Code, @"\bLoadApiKey\b|\bCachedApiKey\b|\bEnvironmentApiKey\s*\.\s*(?!VariableName\b)")).Select(f => f.Rel).ToList(),
+            "The setup launcher may use only EnvironmentApiKey.VariableName.");
+        var setupForm = trayFiles.Where(f => f.Rel == TrayDir + "AiSetupForm.cs").ToList();
+        Assert.Single(setupForm);
+        var setupBox = new Regex(@"\G\s*(""""\s*;|ApiKeyField\s*\.\s*(Placeholder\s*;|TextFor\s*\()|view\s*\.\s*KeyBoxText\s*;)");
+        var setupAssignments = 0;
+        foreach (Match m in Regex.Matches(setupForm[0].Code, @"_keyBox\s*\.\s*Text\s*=(?!=)"))
+        {
+            setupAssignments++;
+            Assert.Matches(setupBox, setupForm[0].Code[(m.Index + m.Length)..]);
+        }
+        Assert.True(setupAssignments >= 1);
+        AssertNone(setupForm.Where(f => Regex.IsMatch(f.Code, @"Text\s*=[^;]*_keyBox|Log\w*\([^;]*_keyBox")).Select(f => f.Rel).ToList(),
+            "The setup key box is read only to decide and to save; never logged or shown.");
 
         var form = trayFiles.Where(f => f.Rel.StartsWith(TrayDir + "SettingsForm", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(form);
         foreach (var f in form)
             foreach (Match m in Regex.Matches(f.Code, @"_apiKeyBox\s*\.\s*Text\s*=(?!=)"))
-                Assert.Matches(@"\G\s*""""\s*;", f.Code[(m.Index + m.Length)..]);
+                Assert.Matches(KeyBoxRhs, f.Code[(m.Index + m.Length)..]);
+        Assert.DoesNotMatch(KeyBoxRhs, " key;");
+        Assert.Matches(KeyBoxRhs, " \"\";");
+        Assert.Matches(KeyBoxRhs, " ApiKeyField.Placeholder;");
+        Assert.Matches(KeyBoxRhs, " ApiKeyField.TextFor(saved);");
         Assert.Contains(form, f => Regex.IsMatch(f.Code, @"_apiKeyBox\s*\.\s*Text\s*=(?!=)"));
 
         AssertNone(trayFiles.Where(f => Regex.IsMatch(f.Code, @"_status\.Text\s*=[^;]*_apiKeyBox|Log\w*\([^;]*_apiKeyBox"))
@@ -905,8 +952,69 @@ public class SafetySourceScanTests
         Assert.Contains(lits, l => l == "2|x.Send()");
     }
 
+    private const string ApiKeySourcesFile = "src/ClippysRevenge.Core/ApiKeySources.cs";
+    private const string ProgramFile = "src/ClippysRevenge.App/Program.cs";
+
+    private static readonly Regex AnthropicLiteral = new("ANTHROPIC_");
+    private static readonly Regex EnvTargetRegex = new(@"\bEnvironmentVariableTarget\b");
+    private static readonly Regex ChildEnvRemoveRegex = new(
+        @"\.Environment\s*\.\s*Remove\s*\(\s*EnvironmentApiKey\s*\.\s*VariableName\s*\)");
+
+    /// <summary>"rel:line|text" of every literal containing ANTHROPIC_.</summary>
+    internal static List<string> AnthropicLiteralHits(IEnumerable<(string Rel, string[] Literals)> files) =>
+        files.SelectMany(f => f.Literals.Where(l => AnthropicLiteral.IsMatch(l)).Select(l => f.Rel + ":" + l)).ToList();
+
     [Fact]
-    public void AnthropicApi_UsesOnlyTheSavedKey()
+    public void AnthropicApiKeyLiteral_OnlyInApiKeySources()
+    {
+        var hits = AnthropicLiteralHits(Scan.Value.Files.Select(f => (f.Rel, f.Literals)));
+        Assert.All(hits, h => Assert.StartsWith(ApiKeySourcesFile + ":", h, StringComparison.Ordinal));
+        var single = Assert.Single(hits);
+        Assert.EndsWith("|ANTHROPIC_API_KEY", single, StringComparison.Ordinal);
+
+        var planted = AnthropicLiteralHits([("x.cs", ["3|ANTHROPIC_BASE_URL"])]);
+        Assert.Equal(["x.cs:3|ANTHROPIC_BASE_URL"], planted);
+    }
+
+    [Fact]
+    public void EnvironmentVariableTarget_OnlyInProgram()
+    {
+        AssertNone(Find(x => x.Code, EnvTargetRegex.ToString(), x => x.Rel == ProgramFile),
+            "EnvironmentVariableTarget may only appear in Program.cs.");
+        Assert.Matches(EnvTargetRegex, "Environment.GetEnvironmentVariable(n, EnvironmentVariableTarget.User)");
+        Assert.Matches(EnvTargetRegex, Scan.Value.Files.Single(x => x.Rel == ProgramFile).Code);
+    }
+
+    [Fact]
+    public void Program_LogSecrets_IncludeEnvironmentKey()
+    {
+        var code = Scan.Value.Files.Single(x => x.Rel == ProgramFile).Code;
+        Assert.Matches(@"Secrets\s*=[^;]*LastValid", code);
+        Assert.DoesNotMatch(@"Secrets\s*=[^;]*LastValid", "Secrets = () => [tokens.Current, store.CachedApiKey];");
+    }
+
+    [Fact]
+    public void Program_UsageIsRecordedOncePerCall()
+    {
+        // SPEC 19.13 (M22 review): one UsageRecordingModel per inner model, none around the switch.
+        var code = Scan.Value.Files.Single(x => x.Rel == ProgramFile).Code;
+        const string pattern = @"new\s+UsageRecordingModel\s*\(\s*theSwitch\b";
+        Assert.DoesNotMatch(pattern, code);
+        Assert.Matches(pattern, "draftModel = new UsageRecordingModel(theSwitch, () => x, aiUsage, log);");
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(code, @"new\s+UsageRecordingModel\s*\(").Count);
+    }
+
+    [Fact]
+    public void ClaudeCli_RemovesApiKeyFromChildEnvironment()
+    {
+        var f = Scan.Value.Files.Single(x => x.Rel == ClaudeCliFile);
+        Assert.Matches(ChildEnvRemoveRegex, f.Code);
+        Assert.DoesNotMatch(ChildEnvRemoveRegex, "psi.Environment.Remove(\"ANTHROPIC_API_KEY\");");
+        Assert.Matches(ChildEnvRemoveRegex, "psi.Environment.Remove(EnvironmentApiKey.VariableName);");
+    }
+
+    [Fact]
+    public void AnthropicApi_UsesOnlyTheKeyItIsGiven()
     {
         const string model = "src/ClippysRevenge.Core/AnthropicApiModel.cs";
         var f = Scan.Value.Files.Single(x => x.Rel == model);

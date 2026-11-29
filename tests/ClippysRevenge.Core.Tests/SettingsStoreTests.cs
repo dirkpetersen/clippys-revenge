@@ -56,8 +56,8 @@ public sealed class SettingsStoreTests : IDisposable
     public void ApiKey_Trims()
     {
         var s = Store();
-        s.SaveApiKey("  abcdefgh12 \n");
-        Assert.Equal("abcdefgh12", Store().LoadApiKey());
+        s.SaveApiKey("  abcdefghij1234567890 \n");
+        Assert.Equal("abcdefghij1234567890", Store().LoadApiKey());
     }
 
     [Theory]
@@ -128,9 +128,9 @@ public sealed class SettingsStoreTests : IDisposable
     public void ApiKey_OverwriteLeavesNoTmp()
     {
         var s = Store();
-        s.SaveApiKey("key-one-12345");
-        s.SaveApiKey("key-two-12345");
-        Assert.Equal("key-two-12345", Store().LoadApiKey());
+        s.SaveApiKey("key-one-1234567890123");
+        s.SaveApiKey("key-two-1234567890123");
+        Assert.Equal("key-two-1234567890123", Store().LoadApiKey());
         Assert.False(File.Exists(s.ApiKeyPath + ".tmp"));
     }
 
@@ -153,6 +153,8 @@ public sealed class SettingsStoreTests : IDisposable
         var b = Store().Load();
         Assert.False(b.FirstRun);
         Assert.Equal(a.Token, b.Token);
+        // The first load of an existing file records the one-time backend migration (SPEC 28.5).
+        a.Settings.AiDrafting.BackendChosen = true;
         Assert.Equal(a.Settings.ToJson(), b.Settings.ToJson());
     }
 
@@ -181,13 +183,13 @@ public sealed class SettingsStoreTests : IDisposable
         var s = Store();
         s.Load();
         File.WriteAllText(s.SettingsPath, "{\"MeetingInviteMode\":\"Send\",\"InviteConfirmTimeoutSeconds\":120}");
-        var before = File.ReadAllBytes(s.SettingsPath);
         var r = s.Load();
         Assert.Equal(MeetingInviteMode.DraftOnly, r.Settings.MeetingInviteMode);
         Assert.Empty(r.Warnings);
         Assert.False(r.FirstRun);
         Assert.False(File.Exists(s.SettingsPath + ".bad"));
-        Assert.Equal(before, File.ReadAllBytes(s.SettingsPath));
+        // the one-time BackendChosen flip is saved at load (SPEC 28.5), which also writes the migrated mode
+        Assert.Contains("\"BackendChosen\"", File.ReadAllText(s.SettingsPath));
 
         s.Save(r.Settings);
         var text = File.ReadAllText(s.SettingsPath);
@@ -279,7 +281,10 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData("sk-ant-api03-abc", true)]
+    [InlineData("sk-ant-api03-abcdefgh", true)]
+    [InlineData("sk-ant-api03-abc", false)]
+    [InlineData("************sk-ant-api03-abcdefgh", false)]
+    [InlineData("sk-ant-api03-ab*cdefgh", false)]
     [InlineData("", false)]
     [InlineData("a b", false)]
     [InlineData("a\tb", false)]
@@ -292,7 +297,91 @@ public sealed class SettingsStoreTests : IDisposable
     public void IsValidApiKeyFormat_Length_And_Null()
     {
         Assert.True(SettingsStore.IsValidApiKeyFormat(new string('a', 512)));
+        Assert.True(SettingsStore.IsValidApiKeyFormat(new string('a', 20)));
+        Assert.False(SettingsStore.IsValidApiKeyFormat(new string('a', 19)));
         Assert.False(SettingsStore.IsValidApiKeyFormat(new string('a', 513)));
         Assert.Throws<ArgumentNullException>(() => SettingsStore.IsValidApiKeyFormat(null!));
+    }
+
+    // ---- M22.1 backend migration and key format ----
+
+    private void WriteSettings(string aiJson)
+    {
+        Directory.CreateDirectory(Dir);
+        var json = Settings.CreateDefault(OperatingSystem.IsWindows() ? @"C:\Users\alice" : "/home/alice").ToJson();
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+        doc["AiDrafting"] = System.Text.Json.Nodes.JsonNode.Parse(aiJson);
+        File.WriteAllText(Path.Combine(Dir, "settings.json"), doc.ToJsonString());
+    }
+
+    [Fact]
+    public void Backend_ClaudeCode_without_key_file_migrates_to_Auto_and_is_persisted()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\"}");
+        var r = Store().Load();
+        Assert.Equal(AiBackend.Auto, r.Settings.AiDrafting.Backend);
+        Assert.True(r.Settings.AiDrafting.BackendChosen);
+        // persisted once so the migration isn't redone at the next start
+        Assert.Contains("\"Auto\"", File.ReadAllText(Path.Combine(Dir, "settings.json")));
+        Assert.True(Store().Load().Settings.AiDrafting.BackendChosen);
+    }
+
+    [Fact]
+    public void Backend_ClaudeCode_with_key_file_stays()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\"}");
+        Store().SaveApiKey(Key);
+        Assert.Equal(AiBackend.ClaudeCode, Store().Load().Settings.AiDrafting.Backend);
+    }
+
+    [Fact]
+    public void Backend_ClaudeCode_kept_because_of_key_file_is_saved_and_survives_key_removal()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\"}");
+        var s = Store();
+        s.SaveApiKey(Key);
+        Assert.Equal(AiBackend.ClaudeCode, s.Load().Settings.AiDrafting.Backend);
+        Assert.Contains("\"BackendChosen\": true", File.ReadAllText(s.SettingsPath).Replace("\"BackendChosen\":true", "\"BackendChosen\": true"));
+        File.Delete(s.ApiKeyPath);
+        var again = s.Load().Settings.AiDrafting;
+        Assert.Equal(AiBackend.ClaudeCode, again.Backend);
+        Assert.True(again.BackendChosen);
+    }
+
+    [Fact]
+    public void Migration_save_failure_does_not_stop_load()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\"}");
+        Directory.CreateDirectory(Path.Combine(Dir, "settings.json.tmp"));   // makes the atomic write fail
+        var r = Store().Load();
+        Assert.Equal(AiBackend.Auto, r.Settings.AiDrafting.Backend);
+        Assert.Contains(r.Warnings, w => w.Contains("could not be updated"));
+    }
+
+    [Fact]
+    public void Backend_ClaudeCode_chosen_stays()
+    {
+        WriteSettings("{\"Backend\":\"ClaudeCode\",\"BackendChosen\":true}");
+        Assert.Equal(AiBackend.ClaudeCode, Store().Load().Settings.AiDrafting.Backend);
+    }
+
+    [Fact]
+    public void Backend_ApiKey_stays()
+    {
+        WriteSettings("{\"Backend\":\"ApiKey\"}");
+        Assert.Equal(AiBackend.ApiKey, Store().Load().Settings.AiDrafting.Backend);
+    }
+
+    [Fact]
+    public void ApiKey_all_asterisks_rejected()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => Store().SaveApiKey("************"));
+        Assert.DoesNotContain("************", ex.Message);
+        Assert.False(SettingsStore.IsValidApiKeyFormat("***"));
+        Assert.False(SettingsStore.IsValidApiKeyFormat("sk-ant-api03-abc*defgh"));
+        Assert.Equal("The API key can't contain '*'.",
+            Assert.Throws<ArgumentException>(() => Store().SaveApiKey("************sk-ant-api03-abcdefgh")).Message);
+        Assert.Equal("The API key is too short.",
+            Assert.Throws<ArgumentException>(() => Store().SaveApiKey("sk-ant-short")).Message);
     }
 }

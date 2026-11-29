@@ -245,7 +245,9 @@ public interface IClaudeCliRunner
     Task<CliRunResult> RunPromptAsync(ClaudeCliCommand command, ModelRequest request, bool safeMode, CancellationToken ct);
 }
 
-/// <summary>Runs the CLI as a child process (no shell). The only Core code that starts a process.</summary>
+/// <summary>Runs the CLI as a child process (no shell). The only Core code that starts a process.
+/// The child never gets the API key variable (SPEC 28.6): otherwise the CLI would bill the key
+/// instead of the user's Claude sign-in.</summary>
 public sealed class ClaudeCliRunner : IClaudeCliRunner
 {
     public const string WorkDirName = "ai";
@@ -315,6 +317,7 @@ public sealed class ClaudeCliRunner : IClaudeCliRunner
         };
         foreach (var a in command.PrefixArgs) psi.ArgumentList.Add(a);
         foreach (var a in args) psi.ArgumentList.Add(a);
+        psi.Environment.Remove(EnvironmentApiKey.VariableName);
 
         Process? process;
         try

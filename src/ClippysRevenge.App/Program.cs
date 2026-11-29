@@ -52,14 +52,20 @@ internal static class Program
 
         // Rolling file log (SPEC 5.1); level is live from the LogLevel setting, the token is masked.
         var logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClippysRevenge", "logs");
+        EnvironmentApiKey? envKey = null;
         var fileLog = new RollingFileLoggerProvider(new RollingFileLogOptions
         {
             Directory = logDir,
             MinLevel = () => settings.LogLevel,
-            Secrets = () => [tokens.Current, store.CachedApiKey],
+            Secrets = () => [tokens.Current, store.CachedApiKey, envKey?.LastValid],
         });
         var loggerFactory = LoggerFactory.Create(b => b.AddDebug().AddProvider(fileLog));
         var logger = loggerFactory.CreateLogger("ClippysRevenge");
+        // ANTHROPIC_API_KEY, read per call (SPEC 28.3). Outside the AI set-up so log redaction knows it even when that fails.
+        envKey = new EnvironmentApiKey(Environment.GetEnvironmentVariable,
+            n => Environment.GetEnvironmentVariable(n, EnvironmentVariableTarget.User),
+            loggerFactory.CreateLogger<EnvironmentApiKey>());
+        var envKeyRef = envKey;
         logger.LogInformation("Clippy's Revenge starting.");
         if (apiKeyUnreadable) logger.LogWarning("anthropic-key.bin could not be read.");
 
@@ -166,6 +172,8 @@ internal static class Program
         AiUsage? aiUsage = null;
         OutlookAiMailbox? aiMailbox = null;
         AnthropicApiModel? apiModel = null;
+        AnthropicApiModel? envApiModel = null;
+        DraftModelSwitch? modelSwitch = null;
         ClaudeCliModel? cliModel = null;
         StyleSkill? styleSkill = null;
         FactsTemplateStarter? factsStarter = null;
@@ -206,13 +214,24 @@ internal static class Program
             cliModel = new ClaudeCliModel(() => settings.AiDrafting, ClaudeCliLocator.Default, cliRunner,
                 logger: loggerFactory.CreateLogger<ClaudeCliModel>());
             apiModel = new AnthropicApiModel(() => settings.AiDrafting, store.LoadApiKey,
-                logger: loggerFactory.CreateLogger<AnthropicApiModel>());
+                logger: loggerFactory.CreateLogger<AnthropicApiModel>(), origin: ApiKeyOrigin.Saved);
+            envApiModel = new AnthropicApiModel(() => settings.AiDrafting, envKeyRef.Read,
+                logger: loggerFactory.CreateLogger<AnthropicApiModel>(), origin: ApiKeyOrigin.Environment);
             var usageIndexes = indexes;
             aiUsage = new AiUsage(() => usageIndexes.For(MailboxIndexes.OwnMailbox), TimeZoneInfo.Local,
                 logger: loggerFactory.CreateLogger<AiUsage>());
             aiUsage.Load();   // once, before the worker and the style skill exist (SPEC 19.13)
-            draftModel = new UsageRecordingModel(new DraftModelSwitch(() => settings.AiDrafting, cliModel, apiModel),
-                () => settings.AiDrafting, aiUsage, loggerFactory.CreateLogger<UsageRecordingModel>());
+            // Each inner model records under its own constant source, so concurrent callers can't mislabel (SPEC 19.13).
+            var usageLog = loggerFactory.CreateLogger<UsageRecordingModel>();
+            var theSwitch = new DraftModelSwitch(() => settings.AiDrafting,
+                new UsageRecordingModel(cliModel, () => AiSource.ClaudeCode, aiUsage, usageLog),
+                new UsageRecordingModel(apiModel, () => AiSource.SavedKey, aiUsage, usageLog),
+                new UsageRecordingModel(envApiModel, () => AiSource.EnvironmentKey, aiUsage, usageLog),
+                HasSavedKey, () => envKeyRef.Read() is not null,
+                source => hub.Event(ActivityKind.Ai, AiSourceTexts.Event(source)),
+                loggerFactory.CreateLogger<DraftModelSwitch>());
+            modelSwitch = theSwitch;
+            draftModel = theSwitch;   // usage is recorded by the inner wrappers only (SPEC 19.13)
             aiMailbox = new OutlookAiMailbox(worker, mail, stores, loggerFactory.CreateLogger<OutlookAiMailbox>());
             var syncRef = sync;
             var indexesRef = indexes;
@@ -259,6 +278,7 @@ internal static class Program
                 drafts = null;
                 aiMailbox = null;
                 draftModel = null;
+                modelSwitch = null;
                 aiUsage = null;
                 styleSkill = null;
                 factsStarter = null;
@@ -291,7 +311,7 @@ internal static class Program
         // AI drafts UI (SPEC 19.10). The key is saved and removed through the one SettingsStore above.
         var aiToggler = new AiDraftingToggler(settings, store.Save, () => { drafts?.NotifySettingsChanged(); factsStarter?.Kick(); });
         AiStatusChecker? aiChecker = draftModel is null ? null
-            : new AiStatusChecker(draftModel, () => { cliModel?.InvalidateStatus(); apiModel?.InvalidateModelCache(); }, s => drafts?.ReportStatus(s),
+            : new AiStatusChecker(draftModel, () => { cliModel?.InvalidateStatus(); apiModel?.InvalidateModelCache(); envApiModel?.InvalidateModelCache(); }, s => drafts?.ReportStatus(s),
                 loggerFactory.CreateLogger<AiStatusChecker>());
         var factsEditorForUi = factsEditor;
         var draftsForTray = drafts;   // non-null local for the lambda (nullable flow)
@@ -304,13 +324,29 @@ internal static class Program
                 factsEditorForUi);
         var aiMailboxForUi = aiMailbox;
         var indexesForUi = indexes;
-        var aiSettings = new AiSettingsServices(aiToggler, () => store.LoadApiKey() is { } k && SettingsStore.IsValidApiKeyFormat(k),
-            k => { try { store.SaveApiKey(k); } finally { apiModel?.InvalidateModelCache(); } },
+        var switchForUi = modelSwitch;
+        Func<AiSource?>? currentSource = switchForUi is null ? null : () => switchForUi.LastSource;
+        var aiSettings = new AiSettingsServices(aiToggler, HasSavedKey,
+            k => { try { store.SaveApiKey(k); } finally { apiModel?.InvalidateModelCache(); envApiModel?.InvalidateModelCache(); } },
             TrayApp.ShellOpen, aiChecker, styleSkill,
             aiMailboxForUi is null || indexesForUi is null ? null
                 : ct => AiOwner.ResolveAsync(aiMailboxForUi, indexesForUi, WorkPriority.Interactive, ct),
             drafts is null ? null : drafts.Today,
-            factsEditorForUi);
+            factsEditorForUi,
+            () => AiKeyStates.Read(store.LoadApiKey, envKeyRef),
+            () =>
+            {
+                // The key never leaves Program: read here, saved here, nothing returned.
+                var k = envKeyRef.Read() ?? throw new InvalidOperationException(AiSetupTexts.EnvGone);
+                try { store.SaveApiKey(k); } finally { apiModel?.InvalidateModelCache(); }
+            },
+            currentSource);
+
+        bool HasSavedKey()
+        {
+            try { return store.LoadApiKey() is { } k && SettingsStore.IsValidApiKeyFormat(k); }
+            catch (Exception) { return false; }
+        }
 
         // Built before the tray: the tray's attention badge counts tracked draft invites (SPEC 22.6).
         var draftInvites = new DraftInvites(
@@ -325,6 +361,31 @@ internal static class Program
         McpHttpHost? hostRef = null;
         UpdateService? updates = null;
         TrayApp? trayRef = null;
+        // AI setup window (SPEC 28.8): only when the AI models exist. No delegate here returns a key.
+        Func<Form>? createAiSetup = null;
+        if (draftModel is not null && cliModel is not null && apiModel is not null && modelSwitch is not null)
+        {
+            var cliForSetup = cliModel;
+            var apiForSetup = apiModel;
+            var envApiForSetup = envApiModel;
+            var switchForSetup = modelSwitch;
+            var setup = new AiSetupServices(
+                aiSettings.KeyState!,
+                aiSettings.SaveApiKey,
+                aiSettings.StoreEnvironmentKey!,
+                b => aiToggler.EditAi(ai => { ai.ChooseBackend(b); return true; }),
+                (origin, ct) => origin == ApiKeyOrigin.Saved ? apiForSetup.CheckAsync(ct)
+                    : envApiForSetup is null ? Task.FromResult(new ModelStatus(false, DraftModelSwitch.ApiKeyUnavailableText))
+                    : envApiForSetup.CheckAsync(ct),
+                () => ClaudeCliLocator.Default.Find(settings.AiDrafting.ClaudeCliPath),
+                ct => { cliForSetup.InvalidateStatus(); return cliForSetup.CheckAsync(ct); },
+                switchForSetup.ChooseSource,
+                () => settings.AiDrafting.Enabled,
+                () => trayRef?.TurnOnAiDrafts(),
+                TrayApp.ShellOpen,
+                loggerFactory.CreateLogger<AiSetupForm>());
+            createAiSetup = () => new AiSetupForm(setup);
+        }
         var tray = new TrayApp(new TrayServices(
             hub,
             balloons,
@@ -394,7 +455,9 @@ internal static class Program
                 new OutlookDraftInviteWindow(worker, loggerFactory.CreateLogger<OutlookDraftInviteWindow>()),
                 () => worker.State, TimeZoneInfo.Local),
             Attention: attention,
-            AiUsageLine: () => AiUsageTexts.Line(settings.AiDrafting, aiUsage)));
+            AiUsageLine: () => AiUsageTexts.Line(settings.AiDrafting, aiUsage),
+            AiSource: currentSource,
+            CreateAiSetupForm: createAiSetup));
         trayRef = tray;
 
         // Auto-update service (SPEC 20). Started after the server start was attempted, see AfterStartAsync.
@@ -497,6 +560,10 @@ internal static class Program
         if (loaded.FirstRun)
         {
             balloons.Post(BalloonTexts.FirstRun);
+            if (createAiSetup is not null)
+            {
+                tray.ShowAiSetup();   // posted: opens once the message loop runs; first run only, not on upgrades
+            }
         }
 
         Application.Run(tray);
@@ -522,6 +589,7 @@ internal static class Program
             }
         }, TimeSpan.FromSeconds(5), logger, "background services");
         (apiModel as IDisposable)?.Dispose();
+        (envApiModel as IDisposable)?.Dispose();
         worker.Dispose();
         indexes?.Dispose();
         indexErrorScope?.Dispose();
