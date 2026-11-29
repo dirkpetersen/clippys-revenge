@@ -20,6 +20,7 @@ public enum AiNotice { RelatedMail, Attachments, Edits }
 public static class AiMenuTexts
 {
     public const string Submenu = "AI drafts";
+    public const string Setup = "Set up AI…";
     public const string Auto = "Draft replies automatically";
     public const string DraftSelected = "Draft a reply to the selected email";
     public const string ShowDrafts = "Show Drafts in Outlook";
@@ -153,6 +154,11 @@ public static class AiTabTexts
             _ => "latest Haiku",
         };
     }
+
+    public static readonly string UseAuto =
+        "Automatic: the saved API key, else " + EnvironmentApiKey.VariableName + ", else Claude Code";
+    public static readonly string EnvKeyHint =
+        "Clippy uses " + EnvironmentApiKey.VariableName + " because no key is saved in Clippy. Fix the variable and restart Clippy, save a different key, or choose Claude Code.";
 
     public const string TabTitle = "AI drafts";
     public const string EnableText = "Draft replies to new email automatically";

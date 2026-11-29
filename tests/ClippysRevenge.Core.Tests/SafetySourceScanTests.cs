@@ -375,17 +375,24 @@ public class SafetySourceScanTests
     {
         const string TrayDir = "src/ClippysRevenge.App/Tray/";
         var ui = Scan.Value.Files.Where(f => f.Rel.StartsWith(TrayDir, StringComparison.Ordinal)
-            || f.Rel == "src/ClippysRevenge.Core/AiDraftsUi.cs").ToList();
+            || f.Rel == "src/ClippysRevenge.Core/AiDraftsUi.cs"
+            || f.Rel == "src/ClippysRevenge.Core/AiSetup.cs").ToList();
         Assert.NotEmpty(ui);
         Assert.Contains(ui, f => f.Rel.EndsWith("AiDraftsUi.cs", StringComparison.Ordinal));
+        Assert.Contains(ui, f => f.Rel == "src/ClippysRevenge.Core/AiSetup.cs");
 
+        const string InstallerLiteral = "irm https://claude.ai/install.ps1 | iex";
         var bad = new List<string>();
+        var installerHits = 0;
         foreach (var f in ui)
             foreach (var lit in f.Literals)
             {
                 var text = lit[(lit.IndexOf('|') + 1)..];
-                if (Regex.IsMatch(text, @"(?i)claude\.ai|\blogin\b|/login|setup-token|oauth")) bad.Add($"{f.Rel}: \"{text}\"");
+                if (!Regex.IsMatch(text, @"(?i)claude\.ai|\blogin\b|/login|setup-token|oauth")) continue;
+                if (f.Rel == "src/ClippysRevenge.Core/AiSetup.cs" && text == InstallerLiteral) { installerHits++; continue; }
+                bad.Add($"{f.Rel}: \"{text}\"");
             }
+        Assert.Equal(1, installerHits);
         AssertNone(bad, "AI UI strings must never mention a sign-in (claude.ai, login, setup-token, oauth).");
 
         var trayFiles = ui.Where(f => f.Rel.StartsWith(TrayDir, StringComparison.Ordinal)).ToList();
