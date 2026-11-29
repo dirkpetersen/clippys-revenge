@@ -87,12 +87,12 @@ public static class ApiKeyField
 {
     public const string Placeholder = "************";
 
-    /// <summary>Trimmed text empty -> Nothing; only '*' chars -> Keep when keySaved, else Nothing; else Save.</summary>
+    /// <summary>Trimmed text empty -> Nothing; any '*' -> Keep when keySaved, else Nothing; else Save.</summary>
     public static ApiKeyFieldAction Decide(string? boxText, bool keySaved)
     {
         var t = boxText?.Trim();
         if (string.IsNullOrEmpty(t)) return ApiKeyFieldAction.Nothing;
-        if (t.All(c => c == '*')) return keySaved ? ApiKeyFieldAction.Keep : ApiKeyFieldAction.Nothing;
+        if (t.Contains('*')) return keySaved ? ApiKeyFieldAction.Keep : ApiKeyFieldAction.Nothing;
         return ApiKeyFieldAction.Save;
     }
 

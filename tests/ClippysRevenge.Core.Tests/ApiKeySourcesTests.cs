@@ -121,7 +121,11 @@ public class ApiKeySourcesTests
     [InlineData(ApiKeyField.Placeholder, false, ApiKeyFieldAction.Nothing)]
     [InlineData("*****", true, ApiKeyFieldAction.Keep)]
     [InlineData("sk-ant-x", true, ApiKeyFieldAction.Save)]
-    [InlineData("*a*", false, ApiKeyFieldAction.Save)]
+    [InlineData("*a*", false, ApiKeyFieldAction.Nothing)]
+    [InlineData("*a*", true, ApiKeyFieldAction.Keep)]
+    [InlineData("************sk-ant-x…", true, ApiKeyFieldAction.Keep)]
+    [InlineData("************sk-ant-x…", false, ApiKeyFieldAction.Nothing)]
+    [InlineData("sk-ant-ab*cd", true, ApiKeyFieldAction.Keep)]
     [InlineData(null, true, ApiKeyFieldAction.Nothing)]
     public void Decide(string? text, bool saved, ApiKeyFieldAction expected) =>
         Assert.Equal(expected, ApiKeyField.Decide(text, saved));

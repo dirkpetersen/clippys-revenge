@@ -83,10 +83,14 @@ public sealed class SettingsStore
         try
         {
             var s = Settings.FromJson(File.ReadAllText(SettingsPath, Encoding.UTF8));
-            s.AiDrafting.MigrateLegacyModel();
-            s.AiDrafting.MigrateBackend(File.Exists(ApiKeyPath));
+            bool migrated = s.AiDrafting.MigrateLegacyModel();
+            migrated |= s.AiDrafting.MigrateBackend(File.Exists(ApiKeyPath));
             var errors = s.Validate();
-            if (errors.Count == 0) return s;
+            if (errors.Count == 0)
+            {
+                if (migrated) Save(s);   // persist once so the migration isn't redone (and undone) at the next start
+                return s;
+            }
             problem = "invalid for " + string.Join(", ", errors.Select(e => e.Field));
         }
         catch (JsonException)
@@ -158,11 +162,14 @@ public sealed class SettingsStore
         return key;
     }
 
-    /// <summary>The SaveApiKey rule for an already-trimmed key: 1..MaxApiKeyLength chars, no whitespace or control chars.</summary>
+    /// <summary>The minimum key length.</summary>
+    public const int MinApiKeyLength = 20;
+
+    /// <summary>The SaveApiKey rule for an already-trimmed key: MinApiKeyLength..MaxApiKeyLength chars, no whitespace, control chars or '*'.</summary>
     public static bool IsValidApiKeyFormat(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return key.Length is >= 1 and <= MaxApiKeyLength && !key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) && !key.All(c => c == '*');
+        return key.Length is >= MinApiKeyLength and <= MaxApiKeyLength && !key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c == '*');
     }
 
     /// <summary>
@@ -181,6 +188,12 @@ public sealed class SettingsStore
         var key = apiKey.Trim();
         if (key.Length == 0)
             throw new ArgumentException("The API key is empty.");
+        if (key.Contains('*'))
+            throw new ArgumentException("The API key can't contain '*'.");
+        if (key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            throw new ArgumentException("The API key must be a single line without spaces.");
+        if (key.Length < MinApiKeyLength)
+            throw new ArgumentException("The API key is too short.");
         if (!IsValidApiKeyFormat(key))
             throw new ArgumentException("The API key must be a single line without spaces.");
         Directory.CreateDirectory(DataDir);

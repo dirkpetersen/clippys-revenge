@@ -63,7 +63,7 @@ internal sealed class AiSetupForm : Form
     private AiSetupPage _page = AiSetupPage.ApiKey;
     private AiKeyPageView? _keyView;
     private ClaudeCliCommand? _found;
-    private bool _keySaved, _claudeReady, _busy;
+    private bool _keySaved, _claudeReady, _claudeChecked, _busy;
     private int _claudeGen;
 
     public AiSetupForm(AiSetupServices services)
@@ -139,6 +139,14 @@ internal sealed class AiSetupForm : Form
         _keyBox.Enter += (_, _) => _keyBox.SelectAll();
         _keyBox.GotFocus += (_, _) => _keyBox.SelectAll();
         _keyBox.TextChanged += (_, _) => ApplyButtons();
+        // A saved-key placeholder must never end up inside a key: clear it before anything is typed or pasted.
+        _keyBox.MouseDown += (_, _) => { if (ApiKeyField.Placeholder == _keyBox.Text) _keyBox.Text = ""; };
+        _keyBox.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && ApiKeyField.Placeholder == _keyBox.Text) _keyBox.Text = ""; };
+        _keyBox.KeyDown += (_, e) =>
+        {
+            if ((ApiKeyField.Placeholder == _keyBox.Text) && ((e.Control && e.KeyCode == Keys.V) || (e.Shift && e.KeyCode == Keys.Insert)))
+                _keyBox.Text = "";
+        };
         _btnSave.Click += (_, _) => Fire(() => Busy(SaveKeyAsync));
         _btnStoreEnv.Click += (_, _) => Fire(() => Busy(StoreEnvironmentKeyAsync));
         _btnUse.Click += (_, _) => Fire(() => Busy(UseSavedKeyAsync));
@@ -481,6 +489,7 @@ internal sealed class AiSetupForm : Form
             var status = await _s.CheckClaudeCode(_cts.Token);
             if (IsDisposed || gen != _claudeGen) return;
             _claudeReady = status.Ready;
+            _claudeChecked = true;
             ApplyClaude(AiSetupFlow.ClaudePage(true, status));
             if (!status.Ready) SetClaudeStatus(status.Text, false);
         }
@@ -508,6 +517,11 @@ internal sealed class AiSetupForm : Form
             source = AiSource.None;
         }
         if (IsDisposed) return;
+        if (source == AiSource.ClaudeCode && !_claudeChecked)
+        {
+            await RecheckClaudeAsync();   // the Done text needs to know if Claude Code is ready
+            if (IsDisposed) return;
+        }
         var on = _s.DraftsOn();
         _doneText.Text = AiSetupFlow.DoneText(source, _claudeReady, on);
         _btnTurnOn.Visible = !on;

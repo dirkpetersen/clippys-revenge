@@ -87,7 +87,7 @@ yourself in Settings or in the setup window is kept.
 
 ### The setup window
 
-The window **Set up AI drafts** opens by itself the **first time Clippy runs**. If you
+The window **Set up AI drafts** opens by itself the **first time Clippy runs**, and only when AI drafting could be set up (not, for example, if Clippy's index couldn't be opened). If you
 updated from an older version it does not open by itself; open it from the tray with
 **AI drafts**, **Set up AI…**. It never turns AI drafts on. It has three pages, and
 every choice applies the moment you click it, so closing the window loses nothing.
@@ -103,6 +103,7 @@ A line then tells you what Clippy found:
 | `ANTHROPIC_API_KEY` is set, no key saved | `ANTHROPIC_API_KEY is set on this PC: sk-ant-…a1b2. Store this key in Clippy, or paste a different key.` (a mask: the start and the last four characters) |
 | `ANTHROPIC_API_KEY` is set but isn't a key | `ANTHROPIC_API_KEY is set, but it doesn't look like an API key, so Clippy ignores it. Paste your Anthropic API key, or use Claude Code instead.` |
 | A key is saved | `A key is saved in Clippy.` Followed by `It's the same key as ANTHROPIC_API_KEY.`, or the mask of a different one, when the variable is set |
+| A key is saved and `ANTHROPIC_API_KEY` is set but isn't a key | `A key is saved in Clippy. ANTHROPIC_API_KEY is set, but it doesn't look like an API key, so Clippy ignores it.` |
 | The saved key can't be read | `The saved key can't be read. Paste it again.` |
 
 Buttons on this page:
@@ -157,7 +158,7 @@ what Clippy finds:
 **Page 3, Done.** It says what Clippy will use (`Clippy will use the API key saved in
 Clippy.`, `Clippy will use the API key from ANTHROPIC_API_KEY.`, `Clippy will use Claude
 Code on this PC.` or `Clippy will use Claude Code once it's installed and signed in.`),
-whether AI drafts are on (`AI drafts stay off until you turn them on.`) and
+whether AI drafts are on (`AI drafts are on.` or `AI drafts stay off until you turn them on.`) and
 `You can open this window again from the tray: AI drafts → Set up AI…`. **Turn on AI
 drafts…** (only while they are off) does the same as the tray item **Draft replies
 automatically**: it shows the [consent dialog](#consent-and-what-is-sent) and checks
@@ -177,7 +178,9 @@ written to settings or logs.
   fixed placeholder, not part of your key; nothing derived from the key is ever shown.
   Typed text also shows as stars. When you click into the box the placeholder is
   selected, so typing replaces it. Leaving the placeholder alone and pressing **Save
-  key** changes nothing, and it is never saved as a key.
+  key** changes nothing, and it is never saved as a key. A click into the box or a paste
+  clears the placeholder, so it can't end up inside a key. A key can't contain `*` and
+  needs at least 20 characters.
 - **Remove key…** asks `Remove the saved API key?` and then deletes the key. The box is
   empty afterwards. This is the only way to remove a key.
 - **Check** reads the model list from the API, which uses no tokens. The status says
@@ -197,7 +200,7 @@ about Anthropic or Claude from the environment.
   was started with, then, if that is empty, your **user** environment variables (the
   ones set in Windows under *Edit environment variables for your account*). A value in
   the first place wins, even if it is not a valid key.
-- **When a change takes effect.** A variable you set later in your user environment is seen at the next draft or check. A value in the environment Clippy was started with (the first place) is read once at start, so if you change it, **restart Clippy** (tray, **Exit**, then start it again).
+- **When a change takes effect.** The variable is read each time it's needed. A value set in Windows after Clippy started is seen through the user environment, so there is no need to restart Clippy.
 - **Not stored.** Clippy doesn't copy the variable anywhere. It is never saved, logged
   or shown in full; Settings and the setup window show only a mask such as
   `ANTHROPIC_API_KEY: sk-ant-…a1b2`, with ` (the same key is saved)` when it is also

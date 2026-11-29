@@ -42,6 +42,7 @@ sent, no email is deleted or moved, and drafts are still only saved.
   `✓ Saved API key works (<model>)` or `✓ API key from ANTHROPIC_API_KEY works (<model>)`.
 
 See [AI drafts](ai-drafts.md#set-up).
+
 ## v0.1.3 - 2026-11-28
 
 Meeting times now work for people in other time zones. Clippy has fourteen tools. Nothing

@@ -152,7 +152,7 @@ public sealed class UsageRecordingModel : IDraftModel
     private readonly AiUsage _usage;
     private readonly ILogger? _log;
 
-    /// <param name="source">DraftModelSwitch.ChooseSource, read once before each RunAsync.</param>
+    /// <param name="source">DraftModelSwitch.LastSource (the source the run actually used), read once after each RunAsync.</param>
     /// <exception cref="ArgumentNullException">inner, source or usage is null.</exception>
     public UsageRecordingModel(IDraftModel inner, Func<AiSource> source, AiUsage usage, ILogger? logger = null)
     {
@@ -168,11 +168,13 @@ public sealed class UsageRecordingModel : IDraftModel
     /// <summary>inner.CheckAsync, nothing recorded.</summary>
     public Task<ModelStatus> CheckAsync(CancellationToken ct) => _inner.CheckAsync(ct);
 
-    /// <summary>Reads source() once, awaits inner.RunAsync, records when IsRecorded, returns the inner result
+    /// <summary>Awaits inner.RunAsync, reads source() once, records when IsRecorded, returns the inner result
     /// unchanged (same instance). Exceptions from inner propagate unrecorded.</summary>
     public async Task<ModelResult> RunAsync(ModelRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var result = await _inner.RunAsync(request, ct).ConfigureAwait(false);
+
         AiSource? source = null;
         try
         {
@@ -182,8 +184,6 @@ public sealed class UsageRecordingModel : IDraftModel
         {
             _log?.LogWarning("AI usage: couldn't read the source ({Type}).", ex.GetType().Name);
         }
-
-        var result = await _inner.RunAsync(request, ct).ConfigureAwait(false);
 
         if (source is { } b and not AiSource.None && IsRecorded(result))
         {

@@ -7,7 +7,7 @@ namespace ClippysRevenge.Core.Tests;
 /// <summary>SPEC 19.3 "Model aliases": the real AnthropicApiModel over the fake HTTP handler. No network.</summary>
 public class AnthropicApiModelAliasTests
 {
-    private const string Key = "test-api-key-0001";
+    private const string Key = "test-api-key-for-unit-0001";
 
     private sealed class CapturingLogger : ILogger
     {

@@ -72,6 +72,27 @@ public class UsageRecordingModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Usage_is_recorded_under_the_source_the_switch_actually_used()
+    {
+        var hasSaved = true;
+        var saved = new FakeDraftModel
+        {
+            OnRun = (_, _) =>
+            {
+                hasSaved = false;   // the world changes while the call is running
+                return Task.FromResult<ModelResult>(OkWith(new TokenUsage(1, 1, null, null)));
+            },
+        };
+        var sw = new DraftModelSwitch(() => new AiDraftingSettings(), new FakeDraftModel(), saved, null, () => hasSaved, () => false);
+        var m = new UsageRecordingModel(sw, () => sw.LastSource ?? AiSource.None, Usage(), _log);
+
+        await m.RunAsync(Req(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(AiSource.ClaudeCode, sw.ChooseSource());
+        Assert.Equal(["api"], Rows().Select(r => r.backend));
+    }
+
+    [Fact]
     public async Task Source_None_records_nothing()
     {
         _inner.Enqueue(OkWith(new TokenUsage(1, 1, null, null)));

@@ -238,6 +238,14 @@ internal sealed partial class SettingsForm
             _aiKeySave.Enabled = ApiKeyField.Decide(_apiKeyBox.Text, _keySaved) == ApiKeyFieldAction.Save;
         _apiKeyBox.Enter += (_, _) => _apiKeyBox.SelectAll();
         _apiKeyBox.GotFocus += (_, _) => _apiKeyBox.SelectAll();
+        // A saved-key placeholder must never end up inside a key: clear it before anything is typed or pasted.
+        _apiKeyBox.MouseDown += (_, _) => { if (ApiKeyField.Placeholder == _apiKeyBox.Text) _apiKeyBox.Text = ""; };
+        _apiKeyBox.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && ApiKeyField.Placeholder == _apiKeyBox.Text) _apiKeyBox.Text = ""; };
+        _apiKeyBox.KeyDown += (_, e) =>
+        {
+            if ((ApiKeyField.Placeholder == _apiKeyBox.Text) && ((e.Control && e.KeyCode == Keys.V) || (e.Shift && e.KeyCode == Keys.Insert)))
+                _apiKeyBox.Text = "";
+        };
         Activated += (_, _) =>
         {
             if (_tabs.SelectedIndex == (int)SettingsTab.AiDrafts && _aiChecked) _ = RefreshKeyStateAsync();

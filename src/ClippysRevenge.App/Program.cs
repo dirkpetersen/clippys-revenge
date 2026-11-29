@@ -226,7 +226,7 @@ internal static class Program
                 source => hub.Event(ActivityKind.Ai, AiSourceTexts.Event(source)),
                 loggerFactory.CreateLogger<DraftModelSwitch>());
             modelSwitch = theSwitch;
-            draftModel = new UsageRecordingModel(theSwitch, theSwitch.ChooseSource, aiUsage,
+            draftModel = new UsageRecordingModel(theSwitch, () => theSwitch.LastSource ?? AiSource.None, aiUsage,
                 loggerFactory.CreateLogger<UsageRecordingModel>());
             aiMailbox = new OutlookAiMailbox(worker, mail, stores, loggerFactory.CreateLogger<OutlookAiMailbox>());
             var syncRef = sync;

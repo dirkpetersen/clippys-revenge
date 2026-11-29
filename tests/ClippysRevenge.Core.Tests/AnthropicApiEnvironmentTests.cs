@@ -32,7 +32,7 @@ public sealed class AnthropicApiEnvironmentTests : IDisposable
     public async Task EnvironmentIsIgnored_WhenKeySaved()
     {
         var fake = new FakeAnthropicHandler();
-        using var m = new AnthropicApiModel(() => new AiDraftingSettings { Model = "claude-opus-5-5" }, () => "test-api-key-0001", fake);
+        using var m = new AnthropicApiModel(() => new AiDraftingSettings { Model = "claude-opus-5-5" }, () => "test-api-key-for-unit-0001", fake);
         Assert.IsType<ModelResult.Ok>(await m.RunAsync(Req(), TestContext.Current.CancellationToken));
         fake.Respond(200, """{"id":"claude-opus-5-5","type":"model"}""");
         Assert.True((await m.CheckAsync(TestContext.Current.CancellationToken)).Ready);
@@ -41,7 +41,7 @@ public sealed class AnthropicApiEnvironmentTests : IDisposable
         foreach (var r in fake.Requests)
         {
             Assert.StartsWith("https://api.anthropic.com/", r.Uri.ToString());
-            Assert.Equal("Bearer test-api-key-0001", r.Headers["Authorization"]);
+            Assert.Equal("Bearer test-api-key-for-unit-0001", r.Headers["Authorization"]);
             Assert.All(r.Headers.Values, v => Assert.DoesNotContain("env-", v));
         }
     }
@@ -61,10 +61,10 @@ public sealed class AnthropicApiEnvironmentTests : IDisposable
     public async Task EnvironmentOrigin_SendsTheKeyItIsGiven()
     {
         var fake = new FakeAnthropicHandler();
-        using var m = new AnthropicApiModel(() => new AiDraftingSettings { Model = "claude-opus-5-5" }, () => "test-api-key-0002", fake,
+        using var m = new AnthropicApiModel(() => new AiDraftingSettings { Model = "claude-opus-5-5" }, () => "test-api-key-for-unit-0002", fake,
             origin: ApiKeyOrigin.Environment);
         Assert.IsType<ModelResult.Ok>(await m.RunAsync(Req(), TestContext.Current.CancellationToken));
-        Assert.Equal("Bearer test-api-key-0002", fake.Last.Headers["Authorization"]);
+        Assert.Equal("Bearer test-api-key-for-unit-0002", fake.Last.Headers["Authorization"]);
     }
 
     [Fact]

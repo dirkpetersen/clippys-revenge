@@ -5,7 +5,7 @@ namespace ClippysRevenge.Core.Tests;
 
 public class AnthropicModelResolverTests
 {
-    private const string Key = "test-api-key-0001";
+    private const string Key = "test-api-key-for-unit-0001";
 
     private sealed class CapturingLogger : ILogger
     {

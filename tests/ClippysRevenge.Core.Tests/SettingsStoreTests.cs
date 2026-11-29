@@ -56,8 +56,8 @@ public sealed class SettingsStoreTests : IDisposable
     public void ApiKey_Trims()
     {
         var s = Store();
-        s.SaveApiKey("  abcdefgh12 \n");
-        Assert.Equal("abcdefgh12", Store().LoadApiKey());
+        s.SaveApiKey("  abcdefghij1234567890 \n");
+        Assert.Equal("abcdefghij1234567890", Store().LoadApiKey());
     }
 
     [Theory]
@@ -128,9 +128,9 @@ public sealed class SettingsStoreTests : IDisposable
     public void ApiKey_OverwriteLeavesNoTmp()
     {
         var s = Store();
-        s.SaveApiKey("key-one-12345");
-        s.SaveApiKey("key-two-12345");
-        Assert.Equal("key-two-12345", Store().LoadApiKey());
+        s.SaveApiKey("key-one-1234567890123");
+        s.SaveApiKey("key-two-1234567890123");
+        Assert.Equal("key-two-1234567890123", Store().LoadApiKey());
         Assert.False(File.Exists(s.ApiKeyPath + ".tmp"));
     }
 
@@ -281,7 +281,10 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData("sk-ant-api03-abc", true)]
+    [InlineData("sk-ant-api03-abcdefgh", true)]
+    [InlineData("sk-ant-api03-abc", false)]
+    [InlineData("************sk-ant-api03-abcdefgh", false)]
+    [InlineData("sk-ant-api03-ab*cdefgh", false)]
     [InlineData("", false)]
     [InlineData("a b", false)]
     [InlineData("a\tb", false)]
@@ -294,6 +297,8 @@ public sealed class SettingsStoreTests : IDisposable
     public void IsValidApiKeyFormat_Length_And_Null()
     {
         Assert.True(SettingsStore.IsValidApiKeyFormat(new string('a', 512)));
+        Assert.True(SettingsStore.IsValidApiKeyFormat(new string('a', 20)));
+        Assert.False(SettingsStore.IsValidApiKeyFormat(new string('a', 19)));
         Assert.False(SettingsStore.IsValidApiKeyFormat(new string('a', 513)));
         Assert.Throws<ArgumentNullException>(() => SettingsStore.IsValidApiKeyFormat(null!));
     }
@@ -310,13 +315,15 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void Backend_ClaudeCode_without_key_file_migrates_to_Auto_in_memory_only()
+    public void Backend_ClaudeCode_without_key_file_migrates_to_Auto_and_is_persisted()
     {
         WriteSettings("{\"Backend\":\"ClaudeCode\"}");
         var r = Store().Load();
         Assert.Equal(AiBackend.Auto, r.Settings.AiDrafting.Backend);
         Assert.True(r.Settings.AiDrafting.BackendChosen);
-        Assert.Contains("\"ClaudeCode\"", File.ReadAllText(Path.Combine(Dir, "settings.json")));
+        // persisted once so the migration isn't redone at the next start
+        Assert.Contains("\"Auto\"", File.ReadAllText(Path.Combine(Dir, "settings.json")));
+        Assert.True(Store().Load().Settings.AiDrafting.BackendChosen);
     }
 
     [Fact]
@@ -347,6 +354,10 @@ public sealed class SettingsStoreTests : IDisposable
         var ex = Assert.Throws<ArgumentException>(() => Store().SaveApiKey("************"));
         Assert.DoesNotContain("************", ex.Message);
         Assert.False(SettingsStore.IsValidApiKeyFormat("***"));
-        Assert.True(SettingsStore.IsValidApiKeyFormat("sk-ant-a*b"));
+        Assert.False(SettingsStore.IsValidApiKeyFormat("sk-ant-api03-abc*defgh"));
+        Assert.Equal("The API key can't contain '*'.",
+            Assert.Throws<ArgumentException>(() => Store().SaveApiKey("************sk-ant-api03-abcdefgh")).Message);
+        Assert.Equal("The API key is too short.",
+            Assert.Throws<ArgumentException>(() => Store().SaveApiKey("sk-ant-short")).Message);
     }
 }
