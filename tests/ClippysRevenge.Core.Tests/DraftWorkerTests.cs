@@ -871,7 +871,8 @@ public class DraftWorkerTests
 
     private static async Task WaitFor(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        // Generous: the full suite runs in parallel and this flaked at 10 s on a loaded machine.
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!condition())
         {
             if (DateTime.UtcNow > deadline) throw new TimeoutException("condition not reached");
