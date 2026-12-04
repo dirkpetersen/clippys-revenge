@@ -258,7 +258,7 @@ Parallel: Wave 1, all in parallel (disjoint files): M23.1, M23.2, M23.3, M23.4, 
 
 - [ ] M23.1 App: skip `null` elements of COM collections everywhere (`OutlookStores.List`/`ReadAccountSmtps`/`Walk`, `OutlookMail` folder, recipient and attachment loops, `OutlookMail.ObsoleteDraft`, `OutlookMail.Attachments`, `OutlookCalendar.Invites`/`.DraftInvites`/`.Events`, `OutlookAiMailbox`, `OutlookDateOffsetSource`, any other) with `if (x is null) continue;` and null-safe releases; new `ComNullGuardScanTests` with planted violations (§29.5, §29.9, §4) `{arch:brief}` (deps: none)
 - [x] M23.2 Core: `McpHttpHost` tool filter turns a tool's `McpException` (not `McpProtocolException`) into the identical `IsError` result itself and logs `Tool {Tool} refused the call.` at Information; other exceptions unchanged + tests (§29.6, §5.1) `{arch:brief}` (deps: none)
-- [ ] M23.3 Core: `query_index` gets six read-only `clippy_*` temp views (empty when the base table is missing), authorizer allow-lists per base table, schema-6 `DefaultRealTables`, new texts and two examples + tests (§29.2, §11.12) `{arch:brief}` (deps: none)
+- [x] M23.3 Core: `query_index` gets six read-only `clippy_*` temp views (empty when the base table is missing), authorizer allow-lists per base table, schema-6 `DefaultRealTables`, new texts and two examples + tests (§29.2, §11.12) `{arch:brief}` (deps: none)
 - [x] M23.4 Core: `DraftExplain` (status, explanation texts, rule texts, draft fates, revisits, `you_replied`, sent edit) and `EmailIndex.Explain.cs` reads (`AiDraftsForSource`, `RevisitsForDraft`, `SentEditFor`), `DraftWorker.SharedAiEnabled` made `internal` + tests (§29.3) `{arch:brief}` (deps: none)
 - [x] M23.5 Core: `RecentLog.cs`: `RecentLogProvider` (Warning+, 500 entries, memory only) and `LogScrubber.Clean` (redaction, email/link/path masks, 200 chars, exception type only) + tests and scan (§29.4, §29.9, §5.1) `{arch:brief}` (deps: none)
 - [ ] M23.6 Core: health sources and `ClippyHealth`: `ComCallStats` in `ComWorker`, `SyncService.Health()`, `DraftWorker.LastPass`, `EmailIndex.AiUsageGroups`, `ClippyHealth.cs` (`ClippyHealthSources`, `ClippyHealthDto`, `ClippyHealthTexts`) + tests (§29.4) `{arch:brief}` (deps: M23.4, M23.5)
@@ -412,3 +412,4 @@ Append one line per finished task: `YYYY-MM-DD M#.# <short summary> (<commit>)`.
 2026-12-04 M23.8 RelearnFromEdits, EditedDraftsSince, edits rule in IsDue, Settings checkbox (2b36f24)
 2026-12-04 M23.2 tool refusals logged at Information, same result text (d1cfaa3)
 2026-12-04 M23.4 DraftExplain + EmailIndex.Explain reads (84f61e7)
+2026-12-04 M23.3 six clippy_* views for query_index, authorizer column lists (527a26e)
