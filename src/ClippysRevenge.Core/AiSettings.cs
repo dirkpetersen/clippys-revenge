@@ -75,6 +75,9 @@ public sealed partial class AiDraftingSettings
     /// <summary>Keep redacted draft/sent pairs of sent AI drafts for the style skill (SPEC 19.2, 27).</summary>
     public bool LearnFromEdits { get; set; } = true;
 
+    /// <summary>SPEC 29.8: the automatic style update is also due after 10 edited drafts. Default true.</summary>
+    public bool RelearnFromEdits { get; set; } = true;
+
     /// <summary>Internal: the one-time edits notice was shown (SPEC 27.6). Not in the Settings window.</summary>
     public bool EditsNoticeShown { get; set; }
 

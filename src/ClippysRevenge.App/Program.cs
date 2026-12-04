@@ -53,13 +53,15 @@ internal static class Program
         // Rolling file log (SPEC 5.1); level is live from the LogLevel setting, the token is masked.
         var logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClippysRevenge", "logs");
         EnvironmentApiKey? envKey = null;
+        Func<IEnumerable<string?>> logSecrets = () => [tokens.Current, store.CachedApiKey, envKey?.LastValid];
         var fileLog = new RollingFileLoggerProvider(new RollingFileLogOptions
         {
             Directory = logDir,
             MinLevel = () => settings.LogLevel,
-            Secrets = () => [tokens.Current, store.CachedApiKey, envKey?.LastValid],
+            Secrets = logSecrets,
         });
-        var loggerFactory = LoggerFactory.Create(b => b.AddDebug().AddProvider(fileLog));
+        var recentLog = new RecentLogProvider(logSecrets);
+        var loggerFactory = LoggerFactory.Create(b => b.AddDebug().AddProvider(fileLog).AddProvider(recentLog));
         var logger = loggerFactory.CreateLogger("ClippysRevenge");
         // ANTHROPIC_API_KEY, read per call (SPEC 28.3). Outside the AI set-up so log redaction knows it even when that fails.
         envKey = new EnvironmentApiKey(Environment.GetEnvironmentVariable,
@@ -501,6 +503,9 @@ internal static class Program
             new OutlookMeetingCalendar(worker, stores, () => settings, loggerFactory.CreateLogger<OutlookMeetingCalendar>()),
             () => settings, hub, TimeZoneInfo.Local, tracker: draftInvites, notes: meetingNotes);
 
+        var healthSync = sync;
+        var healthDrafts = drafts;
+        var healthSwitch = modelSwitch;
         var host = new McpHttpHost(new McpHostOptions
         {
             Tokens = tokens,
@@ -513,6 +518,10 @@ internal static class Program
                     .AddSingleton<IFreeBusySource>(freeBusy)
                     .AddSingleton(sp => new FreeTimeFinder(sp.GetRequiredService<IFreeBusySource>(), TimeProvider.System, TimeZoneInfo.Local, logger: loggerFactory.CreateLogger<FreeTimeFinder>(), zones: zones))
                     .AddSingleton(zones)
+                    .AddSingleton(new ClippyHealth(new ClippyHealthSources(running, startedUtc, () => worker.State, worker.CallStats,
+                        healthSync is null ? null : healthSync.Health, indexes, () => settings,
+                        healthDrafts is null ? null : () => healthDrafts.LastPass,
+                        healthSwitch is null ? null : () => healthSwitch.LastSource, recentLog, TimeZoneInfo.Local)))
                     .AddSingleton(sp => new DomainZoneTool(zones, sp.GetRequiredService<IFreeBusySource>(), TimeProvider.System));
                 s.AddSingleton(signatures)
                     .AddSingleton<IDraftWriter>(new OutlookDraftWriter(worker, stores, loggerFactory.CreateLogger<OutlookDraftWriter>()))
@@ -532,6 +541,7 @@ internal static class Program
                     // Index-backed tools take Optional<T> so they stay listed (and explain the problem) when the index failed to open.
                     s.AddSingleton(new Optional<MailboxIndexes>(indexes))
                         .AddSingleton(new Optional<OutlookMail>(mail))
+                        .AddSingleton(new Optional<DraftExplain>(new DraftExplain(indexes, () => settings, TimeZoneInfo.Local)))
                         .AddSingleton(sp => new Optional<ReplyDraftTool>(sp.GetRequiredService<ReplyDraftTool>()))
                         .AddSingleton(sp => new Optional<AttachmentExport>(sp.GetRequiredService<AttachmentExport>()));
                 }
@@ -539,12 +549,13 @@ internal static class Program
                 {
                     s.AddSingleton(new Optional<MailboxIndexes>(null))
                         .AddSingleton(new Optional<OutlookMail>(null))
+                        .AddSingleton(new Optional<DraftExplain>(null))
                         .AddSingleton(new Optional<ReplyDraftTool>(null))
                         .AddSingleton(new Optional<AttachmentExport>(null))
                         .AddSingleton(new Optional<AttachmentLinkTool>(null));
                 }
             },
-            ConfigureLogging = b => b.AddDebug().AddProvider(fileLog),
+            ConfigureLogging = b => b.AddDebug().AddProvider(fileLog).AddProvider(recentLog),
         });
         hostRef = host;
         applier = new SettingsApplier(new SettingsApplyTargets(settings, store, tokens, p => RestartHostAsync(host, attachmentLinks, p), () => host.Port,

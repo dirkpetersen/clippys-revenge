@@ -624,6 +624,8 @@ public class DraftWorkerRescanTests
 
         var req = Assert.Single(h.Model.Requests);
         Assert.Equal(DraftModel.ReplySchema, req.JsonSchema);
+        Assert.True(req.CachePrefixChars > 0);
+        Assert.EndsWith("</writing_style>", req.SystemPrompt[..req.CachePrefixChars]);
         Assert.Empty(h.Mailbox.DraftReads);
     }
 

@@ -78,6 +78,7 @@ internal static partial class OutlookCalendar
                 try
                 {
                     insp = insps[i];
+                    if (insp is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                     cur = insp.CurrentItem;
                     if (cur is Outlook.AppointmentItem a)
                     {

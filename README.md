@@ -175,7 +175,9 @@ a configured shared mailbox's address; search tools also accept `all`).
 | `create_meeting_draft` | Saves a meeting unsent in your calendar; you add the Teams or Zoom link and send it from Outlook |
 | `index_status` | Index size, sync state and last sync time per mailbox |
 | `email_stats` | Counts mail grouped by sender, domain, recipient, folder, month, week, weekday or hour (counts and names only) |
-| `query_index` | One read-only SELECT over the views `mail`, `mail_fts` and `mail_attachments`, with full-text search and snippets |
+| `query_index` | One read-only SELECT over the views `mail`, `mail_fts` and `mail_attachments`, with full-text search and snippets, and over six `clippy_*` views of Clippy's own AI drafting records (numbers and outcomes only) |
+| `explain_draft_decision` | What AI drafting did with one email and why (drafted, no reply needed, low confidence, skipped by a rule, failed, not seen yet). Reads Clippy's local records only, never mail text |
+| `clippy_health` | How Clippy is doing: version, uptime, Outlook connection, sync per mailbox, last drafting pass, AI usage and prompt-cache use, recent warnings. No mail text |
 
 ## Security model
 

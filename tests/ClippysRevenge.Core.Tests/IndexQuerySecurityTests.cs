@@ -74,7 +74,7 @@ public class IndexQuerySecurityTests : IndexQueryFixture
         prefix = prefix[..^1];   // drop the final "."
         foreach (var sql in new[] { "SELECT * FROM sqlite_master", "SELECT * FROM sqlite_schema", "SELECT * FROM sqlite_temp_master" })
             Assert.StartsWith(prefix, Fail(sql).Message);
-        foreach (var t in new[] { "meta", "sync_state", "ai_decisions", "ai_drafts", "ai_revisits", "ai_calls", "ai_draft_texts", "ai_edits", "domain_zone_obs", "domain_zones" })
+        foreach (var t in new[] { "meta", "sync_state", "ai_draft_texts", "domain_zone_obs" })
             Assert.Equal(Denied("table " + t), Fail("SELECT * FROM " + t).Message);
         foreach (var c in new[] { "entry_id", "store_id", "internet_message_id", "in_reply_to", "clippy_marker" })
             Assert.Equal(Denied("column emails." + c), Fail($"SELECT {c} FROM emails").Message);
@@ -90,7 +90,7 @@ public class IndexQuerySecurityTests : IndexQueryFixture
             Fail("WITH mail AS (SELECT store_id AS x FROM emails) SELECT * FROM mail").Message);
         Assert.Equal(Denied("table meta"),
             Fail("WITH mail AS (SELECT key, value FROM meta) SELECT * FROM mail").Message);
-        Assert.Equal(Denied("table ai_decisions"),
+        Assert.Equal(Denied("column ai_decisions.outcome"),
             Fail("SELECT * FROM (SELECT outcome FROM ai_decisions) AS mail_fts").Message);
         Assert.Equal(3, Q("WITH mail AS (SELECT entry_id FROM emails) SELECT * FROM mail").RowCount);
     }
@@ -218,5 +218,46 @@ public class IndexQuerySecurityTests : IndexQueryFixture
         }
         ix.SetMeta("x", "y");
         Assert.Equal("y", ix.GetMeta("x"));
+    }
+
+    [Fact]
+    public void Clippy_Tables_Denied_EndToEnd()
+    {
+        ExpectDenied("table ai_draft_texts", "SELECT text FROM ai_draft_texts", "SELECT count(*) FROM main.ai_draft_texts");
+        ExpectDenied("column ai_edits.draft_text", "SELECT draft_text FROM ai_edits");
+        ExpectDenied("column ai_drafts.fingerprint", "SELECT fingerprint FROM ai_drafts");
+        ExpectDenied("column ai_decisions.source_imid", "SELECT source_imid FROM main.ai_decisions");
+        ExpectDenied("column ai_edits.sent_text",
+            "WITH clippy_edits AS (SELECT sent_text FROM ai_edits) SELECT * FROM clippy_edits");
+        ExpectDenied("table domain_zone_obs", "SELECT * FROM domain_zone_obs");
+        Assert.Single(Q("SELECT count(*) FROM main.ai_calls").Rows);
+    }
+
+    [Fact]
+    public void ClippyViewDdl_NamesNoSecretColumns()
+    {
+        var ddl = IndexQuery.ViewDdl("");
+        var clippy = ddl.Substring(ddl.IndexOf("CREATE TEMP VIEW clippy_decisions", StringComparison.Ordinal));
+        foreach (var s in new[] { "ai_draft_texts", "domain_zone_obs", "draft_text", "sent_text", "fingerprint", "source_imid", "conversation_topic" })
+            Assert.DoesNotContain(s, clippy, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ClippyViews_LeaveTheFileUntouched()
+    {
+        var path = Indexes.For("").DbPath;
+        string Snapshot()
+        {
+            using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "PRAGMA user_version";
+            var v = cmd.ExecuteScalar();
+            cmd.CommandText = "SELECT group_concat(name || type, ',') FROM (SELECT name, type FROM sqlite_master ORDER BY name)";
+            return v + "|" + cmd.ExecuteScalar();
+        }
+        var before = Snapshot();
+        Q("SELECT * FROM clippy_calls");
+        Assert.Equal(before, Snapshot());
     }
 }

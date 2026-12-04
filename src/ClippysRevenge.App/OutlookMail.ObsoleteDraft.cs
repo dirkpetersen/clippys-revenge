@@ -37,6 +37,7 @@ internal sealed partial class OutlookMail
                 try
                 {
                     a = atts[i];
+                    if (a is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                     var name = a.FileName;
                     names.Add(string.IsNullOrEmpty(name) ? "?" : name);
                 }
@@ -261,6 +262,7 @@ internal sealed partial class OutlookMail
                 try
                 {
                     insp = insps[i];
+                    if (insp is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                     cur = insp.CurrentItem;
                     if (cur is Outlook.MailItem m && SameEntryId(m, entryId)) return true;
                 }
@@ -279,6 +281,7 @@ internal sealed partial class OutlookMail
                 try
                 {
                     exp = exps[i];
+                    if (exp is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                     inline = exp.ActiveInlineResponse;
                     if (inline is Outlook.MailItem m && SameEntryId(m, entryId)) return true;
                 }

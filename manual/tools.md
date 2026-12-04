@@ -1,6 +1,6 @@
 # Tools reference
 
-Clippy's Revenge gives Claude Code fourteen tools. You normally don't call them
+Clippy's Revenge gives Claude Code sixteen tools. You normally don't call them
 yourself: you ask Claude in plain language and it picks the right tool. This page
 lists every tool and its parameters, which is useful when you want to know what
 Claude can and can't do.
@@ -20,7 +20,9 @@ Claude can and can't do.
 | [`create_meeting_draft`](#create_meeting_draft) | Save a meeting unsent in your calendar. Nothing is sent |
 | [`index_status`](#index_status) | Show index and sync state |
 | [`email_stats`](#email_stats) | Count mail by sender, domain, folder or time |
-| [`query_index`](#query_index) | Run one read-only SELECT over the index |
+| [`query_index`](#query_index) | Run one read-only SELECT over the index and over Clippy's own AI records |
+| [`explain_draft_decision`](#explain_draft_decision) | Say what AI drafting did with one email, and why |
+| [`clippy_health`](#clippy_health) | Show how Clippy itself is doing |
 
 There is no `send_meeting_invite` tool. Older versions had one; it was replaced by
 `create_meeting_draft`, which never sends.
@@ -34,7 +36,8 @@ There is no `send_meeting_invite` tool. Older versions had one; it was replaced 
   ever moves is an outdated AI draft of its own, and that is not a tool: see
   [Outdated drafts](ai-drafts.md#outdated-drafts).
 - **Read-only tools.** `search_emails`, `get_message`, `index_status`,
-  `email_stats`, `query_index`, `list_events` and `find_free_times` change nothing.
+  `email_stats`, `query_index`, `explain_draft_decision`, `clippy_health`,
+  `list_events` and `find_free_times` change nothing.
   `get_attachment` and `save_attachments` write files to disk, only inside the
   [allowed folders](security.md#file-access). `attachment_link` also creates a file,
   but only a short-lived private copy for a [download link](#attachment_link).
@@ -42,8 +45,8 @@ There is no `send_meeting_invite` tool. Older versions had one; it was replaced 
   `create_meeting_draft` create items in Outlook. `set_domain_time_zone` only
   writes one row to Clippy's own index (a domain and a zone), nothing in Outlook.
 - **Which tools need Outlook running.** `search_emails`, `email_stats`,
-  `query_index` and `index_status` use the local index and work while Outlook is
-  busy or closed. `get_message` falls back to Outlook for mail that isn't indexed.
+  `query_index`, `index_status` and `explain_draft_decision` use the local index and
+  work while Outlook is busy or closed. `clippy_health` makes no Outlook call at all. `get_message` falls back to Outlook for mail that isn't indexed.
   Attachments, drafts, `list_events`, `find_free_times`, `create_meeting_draft` and
   `set_domain_time_zone` (it checks which domain is yours) always need Outlook.
 
@@ -229,8 +232,9 @@ simpler. It works while Outlook is busy or closed, and only synced mail is index
 | `mailbox` | string | Empty, a shared mailbox address, or `all` |
 | `max_rows` | int | Maximum rows returned, 1 to 1000 (default 200) |
 
-**Views.** The query sees exactly these three views, which hold the same data that
-`search_emails` and `get_message` return.
+**Views.** The query sees exactly nine views. The first three hold the same data that
+`search_emails` and `get_message` return. The six `clippy_*` views (since 0.1.5) are
+Clippy's own AI drafting records, [described below](#the-clippy_-views).
 
 | View | Columns |
 |---|---|
@@ -243,6 +247,59 @@ are ANDed, `OR`, `NOT`, `"a phrase"`, `prefix*`, `column:word`) and sort with
 `ORDER BY rank` (best first). `snippet(mail_fts, n, ...)` and
 `highlight(mail_fts, n, ...)` take a column number: 0 subject, 1 body, 2 sender
 name, 3 sender email, 4 To, 5 CC, 6 attachment names. `bm25(mail_fts)` also works.
+
+#### The clippy_ views
+
+Since 0.1.5, `query_index` can also read six views with **Clippy's own records** of
+what AI drafting did. They hold numbers, times, states and outcomes only, never mail
+text, draft text, subjects, senders or what Claude answered. Times are local text like
+`mail.date`, and the `*_unix` columns hold UTC seconds for filters. `id`, `draft_id`
+and `sent_id` are Outlook ids of emails, like `mail.id`, so you can join them to `mail`
+or give them to `get_message`.
+
+| View | Columns |
+|---|---|
+| `clippy_decisions` | One row per email AI drafting looked at in the last 30 days: `id` (joins to `mail.id`), `decided`, `decided_unix`, `outcome` (`drafted`, `no_reply`, `low_confidence`, `skipped`, `failed`), `rule` (why it was skipped, only for `skipped`), `confidence`, `model_calls`, `attempts`, `draft_id` (the saved draft, or null), `draft_created` |
+| `clippy_drafts` | The drafts Clippy tracks: `draft_id`, `id` (the email it answers), `created`, `created_unix`, `state` (`open`, `replaced`, `removed` = moved to Deleted Items, `edited`, `replied`, `gone`, `left`), `attempts`, `checked` (the newest message of the thread Clippy has considered), `updated` |
+| `clippy_revisits` | Each re-check of a tracked draft after a newer message: `draft_id`, `decided`, `decided_unix`, `outcome` (`keep`, `replace`, `remove`, `low_confidence`, `failed`), `model_calls` |
+| `clippy_calls` | One row per Claude call in the last 30 days: `at`, `unix_time`, `kind` (`draft`, `manual`, `revisit`, `rescan`, `style`), `backend` (`api`, `cli`), `outcome` (`ok`, `failed`), `input`, `output`, `cache_read`, `cache_creation` (null when Claude gave no numbers) |
+| `clippy_edits` | How much you changed Clippy's drafts before sending: `sent_id` (the sent reply), `sent`, `sent_unix`, `similarity` (0 to 1), `draft_chars`, `sent_chars`, `unchanged` (1 when `similarity` is at least 0.98) |
+| `clippy_zones` | The time zone Clippy uses per email domain: `domain`, `zone_id`, `source` (`headers` = learned, `user` = set with `set_domain_time_zone`), `samples`, `updated` |
+
+`clippy_calls`, `clippy_edits` and `clippy_zones` have rows only for your own mailbox.
+For one email in plain words, use [`explain_draft_decision`](#explain_draft_decision)
+instead.
+
+??? example "Example queries on the clippy_ views"
+    What AI drafting did per day:
+
+    ```sql
+    SELECT substr(decided,1,10) AS day, outcome, count(*) AS n
+    FROM clippy_decisions GROUP BY day, outcome ORDER BY day DESC LIMIT 50
+    ```
+
+    Tokens per day, and how much came from the prompt cache:
+
+    ```sql
+    SELECT substr(at,1,10) AS day, count(*) AS calls, sum(input) AS input,
+           sum(cache_read) AS cache_read, sum(output) AS output
+    FROM clippy_calls GROUP BY day ORDER BY day DESC LIMIT 14
+    ```
+
+    Emails Clippy skipped, with the rule and the subject:
+
+    ```sql
+    SELECT m.date, m.subject, d.rule
+    FROM clippy_decisions d JOIN mail m ON m.id = d.id
+    WHERE d.outcome = 'skipped' ORDER BY d.decided_unix DESC LIMIT 20
+    ```
+
+    Drafts you edited before sending, most changed first:
+
+    ```sql
+    SELECT sent, round(similarity,2) AS similarity, draft_chars, sent_chars
+    FROM clippy_edits WHERE unchanged = 0 ORDER BY similarity LIMIT 20
+    ```
 
 **Limits**
 
@@ -296,29 +353,105 @@ row limit was reached) or `size` (the next row would pass the total size limit).
 
 !!! note "Read-only, by several layers"
     The query runs on a read-only connection to the index with writing switched
-    off, and every table and column access is checked. Only the three views above
-    can be read, not sync state, settings or anything else in the database. See
+    off, and every table and column access is checked. Only the nine views above
+    can be read, not sync state, settings, draft texts or anything else in the database. See
     [Security](security.md#statistics-and-sql-queries).
 
 The main `query_index` errors:
 
 | Situation | Message (shortened) |
 |---|---|
-| Empty `sql` | `sql is required: one SELECT over the views mail, mail_fts and mail_attachments.` |
+| Empty `sql` | `sql is required: one SELECT over the views mail, mail_fts, mail_attachments and the clippy_* views.` |
 | Over 20,000 characters | `sql is longer than 20,000 characters. Shorten the query.` |
 | More than one statement | `query_index runs exactly one SELECT statement. Remove everything after the first statement.` |
-| A write, `PRAGMA`, `ATTACH`, another table or column | `query_index only reads the views mail, mail_fts and mail_attachments with one SELECT. Not allowed here: <what>.` |
+| A write, `PRAGMA`, `ATTACH`, another table or column | `query_index only reads the views mail, mail_fts, mail_attachments and the clippy_* views with one SELECT. Not allowed here: <what>.` |
 | `?` parameters | `query_index takes no parameters; write the values into the SQL.` |
 | More than 100 columns | `query_index returns at most 100 columns.` |
 | Longer than 10 seconds | `The query ran longer than 10 seconds and was stopped. Add a date range, a folder or a LIMIT, or use email_stats for counts.` |
 | Query needs too much memory | `The query needs too much memory. Simplify it: fewer nested WITH clauses, fewer or shorter computed columns.` |
 | A value over 16 MB | `A value in the query is too large (more than 16 MB).` |
-| SQL syntax or other SQLite error | `SQL error: <SQLite's message>. query_index reads the views ...` |
+| SQL syntax or other SQLite error | `SQL error: <SQLite's message>. query_index reads the views mail, mail_fts, mail_attachments and the clippy_* views (see the tool description).` |
 | Index not ready (not indexed yet, being rebuilt) | `The index for <mailbox> isn't available right now. Check index_status.` |
 
 `email_stats` errors: `group_by must be one of sender, sender_domain, recipient,
 recipient_domain, folder, month, week, weekday, hour.` and `order must be count or
 key.`
+
+## Clippy itself
+
+Two tools answer questions about Clippy, not about your mail. Both are read-only, make
+no Outlook call and no Claude call, and never return mail text, subjects, senders,
+draft text or anything Claude wrote. They are new in 0.1.5.
+
+### explain_draft_decision
+
+Explains what Clippy's automatic [AI drafting](ai-drafts.md) did with one email and
+why. Use it for "why didn't Clippy draft a reply to this?". It reads only Clippy's
+local records and the current settings, so it also works while Outlook is closed. For
+many emails at once, query the `clippy_decisions` and `clippy_drafts` views with
+[`query_index`](#query_index).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `id` | string, required | The id of the email (from `search_emails`, or `mail.id` or `clippy_decisions.id` from `query_index`) |
+
+The `status` in the result is one of:
+
+| Status | Meaning |
+|---|---|
+| `drafted` | Clippy saved a reply draft, and says what happened to it since: still in Drafts, replaced by a newer one, moved to Deleted Items, edited by you, replied, gone, or no longer tracked |
+| `no_reply_needed` | Claude read the email and decided it needs no reply from you |
+| `low_confidence` | Claude's confidence was below your minimum, so no draft was saved. The text says how to draft it anyway |
+| `skipped` | A rule skipped it without asking Claude, in plain words (your own address, a no-reply sender, an automatic reply, your "Never draft for" list, a mailing list, and so on) |
+| `failed` | Drafting failed, how many times, and whether Clippy will try again (at most 3 attempts) |
+| `ai_drafts_off` | AI drafts are off, or have no consent |
+| `mailbox_off` | AI drafts are off for this shared mailbox |
+| `not_in_inbox` | Clippy drafts only for mail in the Inbox itself |
+| `too_old` | Older than the "last days" window, or it arrived before AI drafts were turned on |
+| `would_skip` | Clippy hasn't looked at it yet, and it would skip it, with the rule |
+| `not_yet_seen` | Clippy hasn't looked at it yet. It checks new Inbox mail after each sync, and the daily limit or a pause can delay it |
+
+The result also has `explanation` (one or two sentences, for example `Clippy drafted a
+reply on 2026-12-03 09:14. The draft is still in Drafts.`), `mailbox`, `folder`,
+`received`, `decided`, `rule` and `rule_text`, `confidence` and `min_confidence`,
+`model_calls`, `attempts`, `drafts` (each draft with its `state` and re-checks),
+`you_replied`, `sent` (when you sent a reply that Clippy matched to its draft: the
+send time, `similarity` and `unchanged`), `ai_drafts_on` and `mailbox_ai_drafts_on`.
+Properties Clippy doesn't know are `null`.
+
+??? example "Example"
+    Ask Claude: "Why didn't Clippy draft a reply to the email from Pat Example about
+    the budget?" Claude finds the email with `search_emails` and calls
+    `explain_draft_decision`. The answer might be `Clippy skipped it on 2026-12-03
+    09:14 without asking Claude: it came from a mailing list or bulk sender.`
+
+Errors: `id is required: the id of an email from search_emails.` and `No indexed email
+has this id. Use an id from search_emails or query_index (mail.id).`
+
+### clippy_health
+
+Shows how Clippy itself is doing, so Claude can answer "is Clippy OK?", "why no drafts
+today?" or "what did the cache save?". It takes no parameters. The result is a
+snapshot:
+
+| Part | What it holds |
+|---|---|
+| `version`, `started`, `uptime` | For example `0.1.5 (abc1234)` and `0.02:15:07` |
+| `outlook` | `unknown`, `available`, `unavailable` or `not_responding`: the last state Clippy saw, with no new Outlook call. `outlook_calls_24h` says how many Outlook calls took 5 seconds or more (`slow`) and how many times Outlook was reported as not responding in the last 24 hours |
+| `sync` | The last sync cycle and, per mailbox and folder, emails indexed, last sync, whether the first backfill is complete, and the last error as an exception type name such as `NullReferenceException`, never its text |
+| `ai_drafts` | Whether AI drafts are on and consented, the backend setting, which source the last draft used, and the result of the last automatic drafting pass (drafted, updated, no reply, skipped, failed, Claude calls, duration) |
+| `ai_usage` | Claude calls and tokens `today` and in the `last_7_days`, split by backend (`api` or `cli`) and by kind, with `cache_read`, `cache_creation` and `calls_with_cache_read` (see [prompt caching](ai-drafts.md#prompt-caching)) |
+| `log_24h` | How many warnings and errors Clippy logged in the last 24 hours, by category, and the 10 newest entries (time, level, category and a short scrubbed message). `complete` is false when older entries were dropped, so the counts are a minimum |
+
+A part that can't be read has an `error` field with an exception type name, and the
+rest of the result is still returned. Without the email index, `sync` and `ai_drafts`
+are `null`.
+
+??? example "Example"
+    Ask Claude: "Is Clippy working, and did the prompt cache save anything this
+    week?" Claude calls `clippy_health` and reads `ai_usage.last_7_days`: when
+    `calls_with_cache_read` is above 0 and `cache_read` has tokens, the cache is
+    being used.
 
 ## Attachments
 

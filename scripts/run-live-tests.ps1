@@ -19,7 +19,7 @@
 .PARAMETER TimeoutMinutes  Hard limit for the whole test run (default 25).
 .PARAMETER Shared          SMTP address of a shared mailbox open in Outlook (enables the shared-mailbox tests).
 .PARAMETER AllowClosed     Run only the attach-never-launches test when Outlook is closed.
-.PARAMETER Claude          Also run the live Claude tests (sets CLIPPY_LIVE_CLAUDE=1). They use a little of your Claude usage (a few small Haiku calls and one tiny Opus call). M22: with ANTHROPIC_API_KEY set, also one tiny Haiku call through the API key (a little API billing) and a check that the CLI ignores a bogus key; these skip when the variable or the CLI is missing.
+.PARAMETER Claude          Also run the live Claude tests (sets CLIPPY_LIVE_CLAUDE=1). They use a little of your Claude usage (a few small Haiku calls and one tiny Opus call). M22: with ANTHROPIC_API_KEY set, also one tiny Haiku call through the API key (a little API billing) and a check that the CLI ignores a bogus key; these skip when the variable or the CLI is missing. M23: with ANTHROPIC_API_KEY set, also two tiny Haiku calls that share a long system part, to check that the second one reads the prompt cache (a little API billing).
 .PARAMETER NoBuild         Skip `dotnet build` (use the last build).
 .PARAMETER DryRun          Print what would run, then exit 0 without running anything.
 #>

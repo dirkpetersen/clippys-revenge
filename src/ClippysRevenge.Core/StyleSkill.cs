@@ -901,6 +901,9 @@ public abstract record StyleRunResult
 
 public static class StyleTexts
 {
+    public static string RelearnEvent(int editedDrafts) =>
+        $"writing style: updating after {editedDrafts.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} drafts you edited since the last update";
+
     public const string EditedEvent = "writing style not updated: you edited it. Use Regenerate in Settings to replace it.";
     public const string ReplaceQuestion = "You edited your writing style skill. Replace your edits with a new version?";
     public const string ReplaceButton = "Replace";
@@ -941,6 +944,7 @@ public sealed class StyleSkill
     public static readonly TimeSpan AutoRetryAfterFailure = TimeSpan.FromHours(24);
     public static readonly TimeSpan RefreshCheckInterval = TimeSpan.FromHours(1);
     public const int MinNewSentForRefresh = 20;
+    public const int MinEditedDraftsForRelearn = 10;
 
     private readonly Func<EmailIndex> _ownIndex;
     private readonly Func<bool>? _sentIndexed;
@@ -1094,6 +1098,17 @@ public sealed class StyleSkill
             var rows = _ownIndex().SentForStyle(state.NewestSentUtc.AddSeconds(1), now);
             var n = StyleCorpus.CountEligible(rows, SafeSignatures());
             if (n >= MinNewSentForRefresh) return true;
+            var s = _settings();
+            if (s.RelearnFromEdits && s.LearnFromEdits)
+            {
+                var e = _ownIndex().EditedDraftsSince(state.GeneratedUtc);
+                if (e >= MinEditedDraftsForRelearn)
+                {
+                    _logger?.LogInformation("Writing style: due after {Edits} edited drafts", e);
+                    _activity.Event(ActivityKind.Ai, StyleTexts.RelearnEvent(e), null, null);
+                    return true;
+                }
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

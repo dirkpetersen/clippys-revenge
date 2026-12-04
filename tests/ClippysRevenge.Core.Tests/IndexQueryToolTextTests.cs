@@ -10,6 +10,12 @@ public class IndexQueryToolTextTests : IndexQueryFixture
     [InlineData("mail")]
     [InlineData("mail_fts")]
     [InlineData("mail_attachments")]
+    [InlineData("clippy_decisions")]
+    [InlineData("clippy_drafts")]
+    [InlineData("clippy_revisits")]
+    [InlineData("clippy_calls")]
+    [InlineData("clippy_edits")]
+    [InlineData("clippy_zones")]
     public void Description_ListsEachViewWithItsRealColumns(string view)
     {
         var cols = Q($"SELECT * FROM {view} LIMIT 0").Columns;
@@ -37,10 +43,11 @@ public class IndexQueryToolTextTests : IndexQueryFixture
     [Fact]
     public void Examples_AreInTheDescription_InOrder()
     {
-        Assert.Equal(4, IndexQueryTexts.Examples.Count);
-        string[] labels = ["Top senders last year: ", "Mail per month: ", "Full text with snippets: ", "PDFs by sender: "];
+        Assert.Equal(6, IndexQueryTexts.Examples.Count);
+        string[] labels = ["Top senders last year: ", "Mail per month: ", "Full text with snippets: ", "PDFs by sender: ",
+            "AI drafting outcomes per day: ", "AI tokens and cache reads per day: "];
         var last = -1;
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 6; i++)
         {
             var d = IndexQueryTexts.ToolDescription;
             var idx = d.IndexOf(IndexQueryTexts.Examples[i], StringComparison.Ordinal);
@@ -73,6 +80,18 @@ public class IndexQueryToolTextTests : IndexQueryFixture
         Assert.Equal(1L, row[1]);
 
         Assert.All(new[] { top, months, fts, pdf }, r => Assert.False(r.Truncated));
+    }
+
+    [Fact]
+    public void Texts_AreExact()
+    {
+        const string views = "the views mail, mail_fts, mail_attachments and the clippy_* views";
+        Assert.Equal("sql is required: one SELECT over " + views + ".", IndexQueryTexts.SqlRequired);
+        Assert.Equal("SQL error: x y. query_index reads " + views + " (see the tool description).", IndexQueryTexts.SqlError("x y."));
+        Assert.Equal("query_index only reads " + views + " with one SELECT. Not allowed here: z.", IndexQueryTexts.Denied("z"));
+        Assert.Equal("One SQLite SELECT over " + views + " (see the tool description). Write values into the SQL; ? parameters are not supported. On large mailboxes add a LIMIT and a date or folder filter.", IndexQueryTexts.SqlParameterDescription);
+        Assert.Contains(IndexQueryTexts.ExampleDecisions, IndexQueryTexts.ToolDescription);
+        Assert.Contains(IndexQueryTexts.ExampleCalls, IndexQueryTexts.ToolDescription);
     }
 
     [Fact]

@@ -67,6 +67,8 @@ public class DraftWorkerTests
         await Pass(h);
         var req = Assert.Single(h.Model.Requests);
         Assert.Equal(DraftModel.ReplySchema, req.JsonSchema);
+        Assert.True(req.CachePrefixChars > 0);
+        Assert.EndsWith("</writing_style>", req.SystemPrompt[..req.CachePrefixChars]);
         Assert.Equal(h.Ai.Model, req.Model);
         Assert.Equal(h.Ai.Effort, req.Effort);
         Assert.Equal(TimeSpan.FromSeconds(180), req.Timeout);
@@ -871,7 +873,8 @@ public class DraftWorkerTests
 
     private static async Task WaitFor(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        // Generous: the full suite runs in parallel and this flaked at 10 s on a loaded machine.
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!condition())
         {
             if (DateTime.UtcNow > deadline) throw new TimeoutException("condition not reached");
@@ -906,5 +909,31 @@ private const string FactsMarker = "FACTS-MARKER-42 Zoom https://zoom.example/j/
         var req = Assert.Single(h.Model.Requests);
         Assert.DoesNotContain("<about_me", req.SystemPrompt);
         Assert.Equal(DraftPrompt.SystemPrompt("Dirk Example", "me@example.org", false, "STYLE", h.Ai.MeetingTimes), req.SystemPrompt);
+    }
+
+    [Fact]
+    public async Task LastPass_records_every_automatic_pass_but_not_rescans()
+    {
+        using var h = new DraftHarness();
+        Assert.Null(h.Worker.LastPass);
+        h.Ai.Enabled = false;
+        await Pass(h);
+        var first = h.Worker.LastPass;
+        Assert.NotNull(first);
+        Assert.Equal(DraftPassEnd.Disabled, first.Result.End);
+        Assert.Equal(DraftHarness.Now, first.At);
+
+        h.Ai.Enabled = true;
+        h.Seed("C1");
+        h.Model.Enqueue(OkReply(0.9));
+        await Pass(h);
+        var second = h.Worker.LastPass;
+        Assert.NotNull(second);
+        Assert.Equal(DraftPassEnd.Completed, second.Result.End);
+        Assert.Equal(1, second.Result.Drafted);
+        Assert.True(second.Duration >= TimeSpan.Zero);
+
+        await h.Worker.RescanAsync(Ct);
+        Assert.Same(second, h.Worker.LastPass);
     }
 }

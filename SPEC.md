@@ -178,7 +178,12 @@ src/ClippysRevenge.Core/        net10.0: no Windows, no COM, testable on Linux/W
     DomainZoneTool.cs       set_domain_time_zone logic (§21.13; M21)
     DraftMeetingTimes.cs    AI-draft step 6a: attendees, range, free/busy reads, offers or placeholder (§21.6, M13.4)
     EmailStats.cs           email_stats grouping and merging (§11.11, M14)
-    IndexQuery.cs           query_index: read-only connection, temp views, authorizer, limits (§11.12, M14)
+    IndexQuery.cs           query_index: read-only connection, temp views, authorizer, limits (§11.12, M14;
+                            clippy_* views §29.2, M23)
+    DraftExplain.cs         explain_draft_decision logic, DraftExplainTexts, DraftExplanationDto (§29.3; M23)
+    EmailIndex.Explain.cs   partial EmailIndex: AiDraftsForSource, RevisitsForDraft, SentEditFor (§29.3; M23)
+    RecentLog.cs            RecentLogProvider (in-memory Warning+ ring buffer), LogScrubber (§29.4; M23)
+    ClippyHealth.cs         clippy_health snapshot: ClippyHealth, ClippyHealthDto, ClippyHealthTexts, ComCallStats (§29.4; M23)
     DraftInvites.cs         DraftInviteCategories, DraftInvitesStore, DraftInvites (tracking, the check and its
                             Decide rule) behind IDraftInviteCalendar (§22.2, §22.3, M15)
     DraftInviteMenu.cs      the Draft invites submenu model and DraftInviteClick behind IDraftInviteWindow (§22.3)
@@ -292,6 +297,7 @@ src/ClippysRevenge.App/         net10.0-windows (WinExe): COM, tray, host
     OutlookDateOffsetSource.cs IDateOffsetSource: Date header offsets of own-index items, nothing else kept (§21.10; M21)
     McpTools.cs             [McpServerToolType] tool definitions
     McpTools.Index.cs       partial: email_stats and query_index (§11.11, §11.12, M14.3)
+    McpTools.Health.cs      partial: explain_draft_decision and clippy_health (§29.3, §29.4; M23)
     AttachmentTools.cs      the attachment tools (get_attachment, save_attachments, attachment_link; the last only
                             forwards to Core AttachmentLinkTool)
     PrivateFolder.cs        PrivateFolder.Ensure: user-only protected DACL, junction/symlink refusal (§24.2, M17.3)
@@ -351,6 +357,8 @@ There is one process and three kinds of threads:
    - COM objects created while enumerating are released with
      `Marshal.ReleaseComObject` inside loops. Exchange limits how many
      items can be open at once, and leaking them breaks large syncs.
+     An element can be `null` (Outlook busy): it is skipped with
+     `continue`, and releases are null-safe (M23, §29.5).
    - Details (M5.1):
      - The loop is `ComWorker<TApp>` in Core, over an `IComAttacher<TApp>`
        (attach, probe, release). The App's `OutlookWorker` is
@@ -493,6 +501,10 @@ host:
   In every other category (`SyncService`, `SyncEngine`, …) an
   `McpException` keeps its message, like any other exception (M13/M14
   review). Inner exceptions are not written.
+  From M23 (§29.6) a tool's `McpException` no longer reaches the SDK's
+  logger at all: `McpHttpHost` logs `Tool {Tool} refused the call.` at
+  Information instead (no message); the scrub above stays for anything
+  that still gets through.
 - 7 days kept, today included. Older `clippy-YYYYMMDD.log` files are
   deleted when the first line after start-up or after midnight is
   written. Other files in
@@ -514,6 +526,14 @@ host:
 - COM calls over 5 s are logged by name and duration only (§4).
 - Write errors (I/O, access denied) are swallowed; logging never breaks
   the app.
+
+**Recent-log buffer (M23, §29.4).** `RecentLogProvider` (Core) is a
+second provider next to the file log, in the app and the Kestrel host.
+It keeps the newest 500 entries at Warning or above in memory only
+(never written), with the message scrubbed by `LogScrubber.Clean`
+(redaction as above, then email addresses, URLs and paths masked, 200
+characters) and only the exception's type name. `clippy_health` reads
+it.
 
 The indexes hold mail bodies in plain text, like Outlook's own OST cache.
 They are protected by the user profile's ACLs and by disk encryption
@@ -1687,6 +1707,9 @@ connection; the library pools them.
 Tool names are snake_case (`[McpServerTool(Name = "search_emails")]`).
 Descriptions come from `[Description]` and are written for the model.
 Errors are thrown as `McpException` with a message the model can act on.
+From M23 such a refusal is logged at Information, not Error (§29.6). M23
+adds two read-only tools: `explain_draft_decision(id)` (§29.3) and
+`clippy_health()` (§29.4).
 
 **`mailbox` argument.** Tools that work on a mailbox take an optional
 `mailbox`. Empty means the user's own mailbox. An SMTP address means that
@@ -2100,8 +2123,10 @@ Runs **one read-only `SELECT`** over documented views of the index,
 including full-text search. For questions the other tools can't answer
 in one call. `ReadOnly = true`, `Idempotent = true`. It exposes the
 same data that `search_emails` and `get_message` already expose, and
-nothing else: no sync state, settings, AI decisions or internal ids
-other than the email `id` that `get_message` takes. Attachment content
+(from M23, §29.2) the numbers and outcomes of Clippy's own AI records
+through the `clippy_*` views, and nothing else: no sync state, settings,
+draft or edit texts, or internal ids other than email ids (`id`,
+`draft_id`, `sent_id`, which `get_message` takes). Attachment content
 is not in the index, so it can't be queried.
 
 **Views** (created per connection, §11.12 "Connection"):
@@ -2111,6 +2136,11 @@ is not in the index, so it can't be queried.
 | `mail` | `id` (text; the id `get_message` takes), `doc` (integer; join key for `mail_fts` and `mail_attachments`), `mailbox` (`""` = own, else the shared SMTP), `folder`, `date` (local `yyyy-MM-ddTHH:mm:ss`), `unix_time` (integer, UTC seconds), `sender_name`, `sender_email`, `to_addrs`, `cc_addrs` (`Name <smtp>; …`), `subject`, `topic` (conversation topic), `body` (plain text), `unread` (0/1), `has_attachments` (0/1, non-inline), `attachment_names` (newline-joined) |
 | `mail_fts` | the FTS5 table: hidden column `mail_fts` (for `MATCH`, `snippet(mail_fts, …)`, `highlight(mail_fts, …)`, `bm25(mail_fts)`), `rank`, `doc`, `subject`, `body`, `sender_name`, `sender_email`, `to_addrs`, `cc_addrs`, `attachment_names` |
 | `mail_attachments` | `doc`, `position`, `filename`, `size`, `is_inline` (0/1) |
+| `clippy_decisions`, `clippy_drafts`, `clippy_revisits`, `clippy_calls`, `clippy_edits`, `clippy_zones` | from M23: Clippy's own AI drafting records, numbers and outcomes only; columns in §29.2 |
+
+When a base table of a `clippy_*` view doesn't exist in the file (an
+index not yet migrated), that view is created empty with the same
+columns (`SELECT NULL AS … WHERE 0`), so queries still prepare (M23).
 
 `date` is computed in SQL with `strftime('%Y-%m-%dT%H:%M:%S', event_time, 'unixepoch', 'localtime')`
 (SQLite's local time, which is the Windows local time zone in the app).
@@ -2134,7 +2164,7 @@ so no fallback to the real FTS table name is needed).
    The connection is read-only, but the index is a WAL database, so
    SQLite may create the `-wal` and `-shm` side files next to it if they
    don't exist; that is expected and changes no data.
-2. Create the three views as `TEMP` views (`CREATE TEMP VIEW mail AS
+2. Create the views (three, nine from M23) as `TEMP` views (`CREATE TEMP VIEW mail AS
    SELECT … FROM main.emails`, etc.). `mailbox` is a SQL string literal
    of the normalized key (single quotes doubled). Temp views live only
    in this connection, so the database file and its schema version stay
@@ -2194,7 +2224,8 @@ other SQLite error (a sync cycle fails and is retried by the next one).
 `realTables` is the `IReadOnlySet<string>` of table and view names read
 from `main.sqlite_master` in Connection step 1, case-insensitive; null
 means the built-in Clippy schema `emails`, `attachments`, `emails_fts`,
-`meta`, `sync_state`, `ai_decisions`, used by unit tests):
+`meta`, `sync_state`, `ai_decisions`, used by unit tests; from M23 the
+schema-6 list of §29.2):
 - Allowed actions: `SQLITE_SELECT`, `SQLITE_READ` (below),
   `SQLITE_FUNCTION` (below), `SQLITE_RECURSIVE`, and `SQLITE_PRAGMA`
   only for FTS5's own internal statement: pragma name `data_version`,
@@ -2221,6 +2252,12 @@ means the built-in Clippy schema `emails`, `attachments`, `emails_fts`,
     external-content table read: `id`, `subject`, `body`,
     `sender_name`, `sender_email`, `to_addrs`, `cc_addrs`,
     `attachment_names` (the views expose them anyway);
+  - from M23, a read whose table is one of the six `clippy_*` view
+    names, and inside a view context (any of the nine view names) the
+    base-table columns listed in §29.2 for `ai_decisions`, `ai_drafts`,
+    `ai_revisits`, `ai_calls`, `ai_edits` and `domain_zones`; the
+    no-column rule treats these six tables like `emails`/`attachments`;
+    a denied column of them reads `column <table>.<column>`;
   - inside a view context (view name `mail`, `mail_fts` or
     `mail_attachments`), only the columns the views use: `emails`:
     `id`, `entry_id`, `folder`, `event_time`, `sender_name`,
@@ -2263,7 +2300,7 @@ means the built-in Clippy schema `emails`, `attachments`, `emails_fts`,
   exception inside the callback denies (`action <n>`).
 
 **Statement checks** (in this order, M14.2):
-1. `sql` null or blank → `sql is required: one SELECT over the views mail, mail_fts and mail_attachments.`
+1. `sql` null or blank → `sql is required: one SELECT over the views mail, mail_fts, mail_attachments and the clippy_* views.`
    Longer than 20,000 characters →
    `sql is longer than 20,000 characters. Shorten the query.`
 2. **Leading keyword, before anything is prepared or opened**: skip
@@ -2341,14 +2378,16 @@ Integers as numbers, reals as numbers (non-finite reals as `null`),
 NULL as `null`. `truncated_reason` is omitted when not truncated.
 
 **Errors** (`McpException`; constants and builders in `IndexQueryTexts`, Core):
-- SQLite errors: `SQL error: <SQLite's message>. query_index reads the views mail, mail_fts and mail_attachments (see the tool description).`
+- SQLite errors: `SQL error: <SQLite's message>. query_index reads the views mail, mail_fts, mail_attachments and the clippy_* views (see the tool description).`
   SQLite's message is trimmed and a trailing `.` dropped; an empty
-  message reads `unknown error`.
+  message reads `unknown error`. (From M23 these texts say
+  `mail, mail_fts, mail_attachments and the clippy_* views`; before M23
+  they said `mail, mail_fts and mail_attachments`.)
 - `SQLITE_NOMEM` (e.g. the 1 GiB heap limit was hit; `IndexQueryTexts.OutOfMemory`):
   `The query needs too much memory. Simplify it: fewer nested WITH clauses, fewer or shorter computed columns.`
 - `SQLITE_TOOBIG` (a value over `SQLITE_LIMIT_LENGTH`; `IndexQueryTexts.TooBig`):
   `A value in the query is too large (more than 16 MB).`
-- A denied action: `query_index only reads the views mail, mail_fts and mail_attachments with one SELECT. Not allowed here: <what>.`
+- A denied action: `query_index only reads the views mail, mail_fts, mail_attachments and the clippy_* views with one SELECT. Not allowed here: <what>.`
   where `<what>` is e.g. `PRAGMA`, `ATTACH`, `writing`, `table ai_decisions`,
   `column emails.entry_id` or `function load_extension`.
 - A database that can't be opened (not indexed yet, being rebuilt,
@@ -2356,7 +2395,7 @@ NULL as `null`. `truncated_reason` is omitted when not truncated.
   `The index for <mailbox> isn't available right now. Check index_status.`
   `<mailbox>` is `your own mailbox` for the own mailbox, else the
   normalized key.
-- `sql is required: one SELECT over the views mail, mail_fts and mail_attachments.`
+- `sql is required: one SELECT over the views mail, mail_fts, mail_attachments and the clippy_* views.`
   and `sql is longer than 20,000 characters. Shorten the query.`
   (Statement checks).
 
@@ -2387,6 +2426,16 @@ examples:
   `SELECT m.id, m.date, m.subject, snippet(mail_fts, 1, '**', '**', '…', 12) AS hit FROM mail_fts JOIN mail m ON m.doc = mail_fts.doc WHERE mail_fts MATCH 'budget AND 2026' ORDER BY rank LIMIT 20`
 - PDFs by sender:
   `SELECT m.sender_email, count(*) AS n FROM mail_attachments a JOIN mail m ON m.doc = a.doc WHERE lower(a.filename) LIKE '%.pdf' GROUP BY 1 ORDER BY n DESC LIMIT 20`
+- (M23, `IndexQueryTexts.ExampleDecisions`) AI drafting outcomes per day:
+  `SELECT substr(decided,1,10) AS day, outcome, count(*) AS n FROM clippy_decisions GROUP BY day, outcome ORDER BY day DESC LIMIT 50`
+- (M23, `IndexQueryTexts.ExampleCalls`) AI tokens and cache reads per day:
+  `SELECT substr(at,1,10) AS day, count(*) AS calls, sum(input) AS input, sum(cache_read) AS cache_read, sum(output) AS output FROM clippy_calls GROUP BY day ORDER BY day DESC LIMIT 14`
+
+From M23 the description also lists the six `clippy_*` views with their
+columns (§29.2), says they hold numbers and outcomes only (no draft or
+email text; use get_message with `draft_id` or `sent_id` to read one),
+and that `clippy_calls`, `clippy_edits` and `clippy_zones` have rows
+only in the own mailbox. The exact text is in the M23.3 brief.
 
 ## 12. Core helpers
 
@@ -3253,6 +3302,42 @@ The rest of "never touch Claude credentials" stays.
   are billed per token to the Anthropic API account, unlike a Claude
   subscription.
 
+Decided (2026-12-04, the user's requests and the architect, M23; §29,
+§3, §4, §5.1, §11, §11.12, §19.2, §19.6, §25.1, §26.6). The user approved
+seven items after a read-only check of a running v0.1.4: Clippy's own
+records in `query_index`, `explain_draft_decision`, `clippy_health`, the
+null COM element fix, tool refusals at Information, prompt caching on
+the API path and automatic style re-learning from edits. **No hard rule
+changes.**
+- **View names start with `clippy_`**, not the table names: the
+  authorizer allows any read whose table name is a view name, so a temp
+  view called `ai_decisions` would open every column of the real table.
+  Only numbers, outcomes, times and email ids are exposed; draft and
+  edit texts never (§29.2).
+- **`explain_draft_decision` reads the index and settings only** (no COM),
+  so it works with Outlook closed and can't leak mail text; the model can
+  call `get_message` for content.
+- **The health log buffer keeps Warning+ only, 500 entries, 200
+  characters, scrubbed**, and never reads an exception's message: the
+  log rules already keep mail text out of messages, and the scrub masks
+  addresses, links and paths in case a caller slipped. Its counts are a
+  lower bound when the buffer wrapped (`complete: false`).
+- **Usage "by source" is by backend** (`api`/`cli`) and by kind: the
+  index doesn't store whether an API call used the saved or the
+  environment key, and adding that would change the `ai_calls` schema
+  for little value.
+- **Refusals**: caught in our own tool filter, so the model's text stays
+  byte-identical and the SDK's Error line disappears; real bugs still log
+  at Error with the stack.
+- **Prompt caching**: one 5-minute breakpoint at the end of the stable
+  system part; the per-email notes move after `<writing_style>` so they
+  don't break the prefix. The 1-hour TTL is not used (double write
+  price).
+- **Style re-learning**: 10 edited drafts (similarity below 0.98) since
+  the last generation, at most once per 7 days, behind a new setting
+  `RelearnFromEdits` (default on) and the existing *Update weekly*; a
+  user-edited `SKILL.md` is never replaced automatically.
+
 Open:
 
 1. **Read state and `LastModificationTime`**: if marking a message read
@@ -3424,6 +3509,7 @@ sends.
 | `TimeoutSeconds` | `180` | 30–900, per drafting call |
 | `ClaudeCliPath` | `""` | Empty = find it (§19.3); else a fully qualified local path to `claude.exe` or to an npm `cli.js` |
 | `AutoRegenerateStyle` | `true` | Weekly style refresh (§19.6) |
+| `RelearnFromEdits` | `true` | M23: the automatic style update is also due after 10 edited drafts (§29.8) |
 | `MeetingTimes` | `true` | Offer free times in drafts that answer a meeting request (§21.6, M13) |
 | `MeetingTimeOptions` | `5` | 1–10 options per draft, both lists together (§21.4) |
 | `RelatedMail` | `true` | M18: add up to 5 related earlier emails from the local index to drafting prompts (§25.3) |
@@ -3979,7 +4065,9 @@ overwritten automatically. Then:
 §19.10). Automatically, only while `Enabled` and `AutoRegenerateStyle`:
 before the first drafting pass when there is no skill, and at most once
 every 7 days when at least 20 style-eligible sent emails are newer than
-`newestSentUtc`. Style calls don't count toward `DailyCap`. Events (`Ai`):
+`newestSentUtc`, or (from M23, §29.8, while `RelearnFromEdits` and
+`LearnFromEdits`) when at least 10 edited drafts (`ai_edits` rows with
+similarity below 0.98) were sent after `generatedUtc`. Style calls don't count toward `DailyCap`. Events (`Ai`):
 `writing style updated from <n> sent emails (<duration>)` (M20: or
 `writing style updated from <n> sent emails and <k> edited drafts (<duration>)`
 when the `<my_edits>` block of §27.6 was used),
@@ -4338,7 +4426,9 @@ constant, exact text pinned in the M11.7 brief) says, at least:
   into the template's lists, so the prompt with `MeetingTimes` off stays
   byte-identical to the pre-M13 prompt (M13.3).
 
-The system prompt ends with `<writing_style>…</writing_style>` (§19.6).
+The system prompt ends with `<writing_style>…</writing_style>` (§19.6),
+followed from M23 only by the per-email notes (`RelatedNote`,
+`AttachmentsNote`, `ManualNote`; §25.1, §29.7).
 The user prompt (stdin) is:
 
 ```
@@ -7428,6 +7518,11 @@ revisit); `MeetingNote` (while `MeetingTimes`); `ReasonNote` (while
 `<writing_style>…</writing_style>`. Each note is its own `\n\n` block,
 so with all three features off or empty the prompts are byte-identical
 to M16's. M19 adds `AttachmentsNote` after `RelatedNote` (§26.6).
+**M23 (§29.7)** moves the per-email notes to the end, for prompt
+caching: template, `MeetingNote`, `ReasonNote`, `<about_me>`,
+`<writing_style>` (the stable part), then `RelatedNote`,
+`AttachmentsNote`, `ManualNote`. Without those three notes the prompt is
+byte-identical to before.
 
 Precedence (the user's decision, 2026-11-16, §18): the facts file can
 also state how the user wants replies written (sign-off, length, tone
@@ -8364,7 +8459,8 @@ before the email being answered, which stays last.
   extended): template, `MeetingNote`, `ReasonNote`, `RelatedNote`,
   **`AttachmentsNote`**, `ManualNote`, `<about_me>`, `<writing_style>`.
   With `ReadAttachments` off or no items the prompts are byte-identical
-  to M18's.
+  to M18's. (M23 moves `RelatedNote`, `AttachmentsNote` and `ManualNote`
+  after `<writing_style>`, §25.1, §29.7.)
 - Details (M19.5): `DraftPromptInput.Attachments`
   (`IReadOnlyList<PromptAttachment>?`, last, optional; null/empty = no
   block), `DraftPrompt.HasAttachments(input)`, and `attachments = false`
@@ -9632,3 +9728,491 @@ Live (`[Trait("live","claude")]`, `CLIPPY_LIVE_CLAUDE=1`): with
 `ClaudeCliRunner` with a bogus `ANTHROPIC_API_KEY` set still reports the
 signed-in Claude account (the variable didn't reach it). Skips when the
 variable or the CLI is missing.
+
+## 29. Observability and cost (M23)
+
+Added in M23 at the user's request (2026-12-04, all seven items
+user-approved; ships as v0.1.5). A read-only check of a running v0.1.4
+(six days uptime) showed: a sync and an identity read that failed on a
+`null` store yielded by Outlook while busy; a correct `get_attachment`
+refusal logged at Error by the MCP SDK; 59 API calls with
+`cache_read = 0` on every call (~16k input tokens per draft); edited
+drafts that reached the writing style only on **Regenerate**; and no way
+for Claude Code to see what Clippy itself did. M23 adds visibility
+(§29.2–§29.4), fixes the two log problems (§29.5, §29.6), and lowers
+cost and staleness (§29.7, §29.8). **No hard rule changes**: nothing is
+sent, deleted, moved or launched; every new tool is read-only; no mail
+text, draft text, prompt or model output leaves Clippy through them.
+
+### 29.1 Overview
+
+| Item | What | Where |
+|---|---|---|
+| Own records in `query_index` | six read-only `clippy_*` temp views | §29.2, §11.12 |
+| `explain_draft_decision(id)` | what AI drafting did with one email, and why | §29.3 |
+| `clippy_health` | version, uptime, Outlook, sync, drafting, AI usage, recent warnings | §29.4 |
+| COM enumerations | a `null` item from a COM collection is skipped | §29.5, §4 |
+| Tool refusals | an `McpException` from a tool is logged at Information | §29.6, §5.1 |
+| Prompt caching | the stable system-prompt prefix is cached on the API path | §29.7, §19.7 |
+| Style re-learning | the weekly style update also runs after 10 edited drafts | §29.8, §19.6 |
+
+### 29.2 Clippy's own records in `query_index` (`IndexQuery`, Core)
+
+`query_index` (§11.12) gets six more temp views, created per connection
+next to `mail`, `mail_fts` and `mail_attachments` (same rules: `TEMP`,
+created before `query_only`, nothing written to the file). Their names
+start with `clippy_` so they never collide with a real table name (the
+authorizer's view-name rule depends on that: a temp view named like the
+real `ai_decisions` would make `main.ai_decisions` readable with every
+column). Times follow the `mail` view: a local text column
+`strftime('%Y-%m-%dT%H:%M:%S', <col>, 'unixepoch', 'localtime')` and,
+where useful for filters, the raw UTC seconds as `<name>_unix`.
+
+| View | Columns | Source table |
+|---|---|---|
+| `clippy_decisions` | `id` (the email's id, as `mail.id`), `decided`, `decided_unix`, `outcome` (`drafted`, `no_reply`, `low_confidence`, `skipped`, `failed`), `rule` (§19.7 rule id, only for `skipped`), `confidence`, `model_calls`, `attempts`, `draft_id` (the AI draft's id or null), `draft_created` | `ai_decisions` |
+| `clippy_drafts` | `draft_id`, `id` (the answered email), `created`, `created_unix`, `state` (`open`, `replaced`, `removed`, `edited`, `replied`, `gone`, `left`), `attempts`, `checked` (the newest thread message already considered, local text), `updated` | `ai_drafts` |
+| `clippy_revisits` | `draft_id`, `decided`, `decided_unix`, `outcome` (`keep`, `replace`, `remove`, `low_confidence`, `failed`), `model_calls` | `ai_revisits` |
+| `clippy_calls` | `at`, `unix_time`, `kind` (`draft`, `manual`, `revisit`, `rescan`, `style`), `backend` (`api`, `cli`), `outcome` (`ok`, `failed`), `input`, `output`, `cache_read`, `cache_creation` (null = unknown) | `ai_calls` (rows only in the own index) |
+| `clippy_edits` | `sent_id` (the sent reply's email id), `sent`, `sent_unix`, `similarity` (0–1), `draft_chars`, `sent_chars`, `unchanged` (0/1: `similarity >= 0.98`) | `ai_edits` (rows only in the own index) |
+| `clippy_zones` | `domain`, `zone_id`, `source` (`headers`, `user`), `samples`, `updated` | `domain_zones` (rows only in the own index) |
+
+- `draft_id` and `sent_id` are Outlook EntryIDs of mail items, like
+  `mail.id` (decided 2026-12-04, architect: they join the views, and the
+  draft and the sent reply are emails; no other internal id is exposed).
+- **Never exposed**: `ai_draft_texts` (whole table), `ai_edits.draft_text`
+  and `sent_text`, `ai_decisions.source_imid` and `conversation_topic`,
+  `ai_drafts.fingerprint`, `domain_zone_obs`, `meta`, `sync_state`, the
+  `id` columns of `ai_calls`, `ai_revisits` and `ai_edits`.
+- **Authorizer** (`IndexQueryAuthorizer.DecideRead`): the nine view names
+  are all "view names" (a read whose table is one of them is allowed;
+  a view context is one of them). Inside a view context these columns of
+  the base tables are allowed, and nothing else of them:
+  `ai_decisions`: `source_entry_id`, `decided`, `outcome`, `rule`,
+  `confidence`, `model_calls`, `attempts`, `draft_entry_id`,
+  `draft_created`; `ai_drafts`: `draft_entry_id`, `source_entry_id`,
+  `created`, `state`, `attempts`, `checked`, `updated`; `ai_revisits`:
+  `draft_entry_id`, `decided`, `outcome`, `model_calls`; `ai_calls`:
+  `at`, `kind`, `backend`, `outcome`, `input`, `output`, `cache_read`,
+  `cache_creation`; `ai_edits`: `sent_entry_id`, `sent`, `similarity`,
+  `draft_chars`, `sent_chars`; `domain_zones`: `domain`, `zone_id`,
+  `source`, `samples`, `updated`. These are exactly the columns the views
+  expose (a spoofed view context, e.g. a CTE named `clippy_edits`,
+  reaches only data the views expose anyway). The no-column rule allows
+  these six tables like `emails`/`attachments` (database name `main` or a
+  view context: a row count at most). Every other column read of them is
+  denied as `column <table>.<column>` (lower-cased), and every other
+  table stays denied as before. If a test shows SQLite needs one more
+  read, the brief adds exactly that and this list is updated.
+- `IndexQueryAuthorizer`'s built-in table list (used when no live list is
+  passed, unit tests) becomes the schema-6 list: `emails`, `attachments`,
+  `emails_fts`, `meta`, `sync_state`, `ai_decisions`, `ai_drafts`,
+  `ai_revisits`, `ai_calls`, `ai_draft_texts`, `ai_edits`,
+  `domain_zone_obs`, `domain_zones`.
+- Exact texts (tool description, parameter description, error texts) are
+  in §11.12, updated by M23.
+
+### 29.3 `explain_draft_decision(id)` (`DraftExplain`, Core; tool in App)
+
+Read-only (`ReadOnly = true`, `Idempotent = true`). For one email (an id
+from `search_emails`, `query_index` `mail.id` or `clippy_decisions.id`)
+it says what AI drafting did and why, from the index and the current
+settings only: **no COM call, no model call, and never any mail text,
+subject, sender, draft text or model output** (the model can call
+`get_message` itself). It works while Outlook is closed.
+
+**Input.** `id` trimmed; blank → `McpException`
+`id is required: the id of an email from search_emails.`
+`MailboxIndexes.Locate(id)` finds the mailbox; none →
+`No indexed email has this id. Use an id from search_emails or query_index (mail.id).`
+An unavailable index → the `Optional` index message (§11).
+
+**Reads** (all in the located mailbox's index unless noted):
+`GetDecision(id)`; `AiDraftsForSource(id)` (every `ai_drafts` row of the
+email, oldest first); `RevisitsForDraft(draftId)` per draft;
+`RepliedTo(imid, topic, received)` (and for a shared mailbox also on the
+own index, as §19.7); `SentEditFor(imid)` on the **own** index: the
+newest `ai_edits` row whose sent email (`emails.entry_id = sent_entry_id`)
+has `in_reply_to = imid` (numbers only: sent time and similarity); the
+mailbox address (own: `meta.mailbox_smtp`; shared: the key); the live
+`AiDraftingSettings` and shared-mailbox flags.
+
+**Status** (first match):
+1. A decision row → by its outcome: `drafted`, `no_reply_needed`
+   (`no_reply`), `low_confidence`, `skipped`, `failed`.
+2. No row:
+   `ai_drafts_off` (not `Enabled` or no consent) → `mailbox_off` (a
+   shared mailbox without `AiDrafts`) → `not_in_inbox` (folder isn't
+   exactly `Inbox`) → `too_old` (`received < CandidateCutoff(now)`) →
+   `would_skip` (`DraftRules.EvaluateIndex` with the current settings and
+   the real `RepliedTo` returns a rule; not evaluated when the mailbox
+   address is unknown) → `not_yet_seen`.
+
+**Explanation texts** (`DraftExplainTexts`; `<t>` = local time
+`yyyy-MM-dd HH:mm`; numbers invariant `0.00#`):
+- `drafted`: `Clippy drafted a reply on <t>.` + the newest draft's fate:
+  `open` ` The draft is still in Drafts.`; `replaced` ` It was replaced by a newer draft when the thread moved on.`;
+  `removed` ` It was moved to Deleted Items when the thread moved on.`;
+  `edited` ` You edited it, so Clippy leaves it alone.`;
+  `replied` ` You replied, so Clippy leaves it alone.`;
+  `gone` ` It is no longer in Drafts (sent, moved or deleted).`;
+  `left` ` Clippy stopped tracking it.`; no tracked draft
+  ` Clippy doesn't track this draft (manual drafts and older drafts aren't tracked).`
+- `no_reply_needed`: `Claude read it on <t> and decided it needs no reply from you.`
+- `low_confidence`: `Claude read it on <t>, but its confidence <c> was below your minimum of <m>, so no draft was saved. To draft it anyway, select it in Outlook and use "Draft a reply to the selected email" in the tray menu.`
+  (`<m>` is the current `MinConfidence`; `<c>` the stored confidence,
+  `?` when null.)
+- `skipped`: `Clippy skipped it on <t> without asking Claude: <rule>.`
+- `failed`: with `attempts < 3`
+  `Drafting failed <a> time(s), last on <t>. Clippy tries again later (at most 3 attempts).`;
+  else `Drafting failed <a> times, last on <t>. Clippy has given up on this email.`
+- `ai_drafts_off`: `AI drafts are turned off, so Clippy doesn't draft replies. Turn them on in the tray menu under AI drafts.`
+- `mailbox_off`: `AI drafts are off for this shared mailbox. Turn them on in Settings → AI drafts → Mailboxes.`
+- `not_in_inbox`: `Clippy drafts replies only to mail in the Inbox itself; this email is in <folder>.`
+- `too_old`: `Clippy only looks at mail from the last <d> days that arrived after AI drafts were turned on (<e>); this email is older.`
+  (`<d>` = `MaxAgeDays`, `<e>` = `EnabledAtUtc` as `<t>`, or `never` when
+  null), plus ` Clippy also forgets its decisions after 30 days.` when
+  the email is more than 30 days old.
+- `would_skip`: `Clippy hasn't looked at it yet, and it would skip it: <rule>.`
+- `not_yet_seen`: `Clippy hasn't looked at it yet. It checks new Inbox mail after each sync; the daily limit of <cap> Claude calls or a pause can delay it.`
+
+`<rule>` (`DraftExplainTexts.Rule(id)`): `self` `it is from your own address`;
+`no_reply` `the sender is a no-reply or system address`;
+`auto_subject` `the subject marks it as an automatic reply or a delivery notice`;
+`excluded` `the sender is on your "Never draft for" list`;
+`not_included` `the sender isn't on your "Only draft for" list`;
+`not_direct` `you weren't in To or CC ("Only when I'm in To or CC" is on)`;
+`replied` `you had already replied`;
+`gone` `it could no longer be opened in Outlook`;
+`not_note` `it isn't an ordinary email (a meeting request, receipt, encrypted mail or similar)`;
+`list` `it came from a mailing list or bulk sender`;
+`auto` `it was sent automatically by a system`;
+`draft_exists` `your Drafts folder already had a reply to it`;
+`revisited` `it arrived in a thread that already had a Clippy draft, so that draft was updated instead`;
+any other id `rule <id>`; null `an unknown rule`.
+
+**Result** (`DraftExplanationDto`; every property always present, null
+when unknown):
+
+```json
+{"id":"…","mailbox":"","folder":"Inbox","received":"2026-12-03T09:12:00+01:00",
+ "status":"drafted","explanation":"Clippy drafted a reply on 2026-12-03 09:14. The draft is still in Drafts.",
+ "decided":"2026-12-03T09:14:05+01:00","rule":null,"rule_text":null,
+ "confidence":0.82,"min_confidence":0.6,"model_calls":1,"attempts":0,
+ "drafts":[{"draft_id":"…","created":"…","state":"open",
+            "revisits":[{"decided":"…","outcome":"keep","model_calls":1}]}],
+ "you_replied":false,"sent":null,
+ "ai_drafts_on":true,"mailbox_ai_drafts_on":true}
+```
+
+Times use the `find_free_times` ISO format with the local offset
+(`MailQueries.Iso`). `drafts` is empty when there is no `ai_drafts` row;
+`sent` is `{"sent":"…","similarity":0.72,"unchanged":false}` or null.
+`state` values are the `ai_drafts` states. Logging: one Debug line
+`explain_draft_decision: status {Status}, {Drafts} drafts, {Ms} ms`; the
+tool event is the tool name.
+
+**Tool description** (`DraftExplainTexts.ToolDescription`):
+`Explains what Clippy's automatic AI drafting did with one email and why: drafted (and what happened to the draft since: still in Drafts, replaced, moved to Deleted Items, edited, replied, gone), no reply needed, low confidence (with the confidence and the user's minimum), skipped by a rule (in plain words), failed, or not looked at yet and why (AI drafts off, mailbox off, not in the Inbox, too old, would be skipped, not seen yet). Takes the id from search_emails (or mail.id from query_index). Reads only Clippy's local records: never mail or draft text. For many emails at once, query the clippy_decisions and clippy_drafts views with query_index.`
+Parameter (`DraftExplainTexts.IdParameterDescription`):
+`The id of the email (from search_emails).`
+
+### 29.4 `clippy_health` (`ClippyHealth`, `RecentLogProvider`, Core; tool in App)
+
+Read-only, no parameters. A snapshot of Clippy itself, so Claude Code
+can answer "is Clippy OK?", "why no drafts today?" or "what did the
+cache save?". It never makes a COM call (the Outlook state is the
+worker's last known state), a model call or a network call.
+
+**Result** (`ClippyHealthDto`):
+
+```json
+{"version":"0.1.5 (abc1234)","started":"2026-12-04T08:00:00+01:00","uptime":"0.02:15:07","uptime_seconds":8107,
+ "outlook":"available","outlook_calls_24h":{"slow":3,"not_responding":0},
+ "sync":{"last_cycle":"…","last_cycle_aborted":false,"paused":false,"error":null,
+   "mailboxes":[{"mailbox":"","emails":51234,"last_sync":"…","backfill_complete":true,
+     "last_error":null,"last_error_type":null,"not_mounted":false,"error":null,
+     "folders":[{"folder":"Inbox","emails":40211,"backfill_complete":true,"last_reconcile":"…"}]}]},
+ "ai_drafts":{"enabled":true,"consent":true,"backend":"Auto","last_source":"SavedKey",
+   "last_pass":{"at":"…","end":"Completed","drafted":1,"updated":0,"moved":0,"kept":0,"no_reply":2,
+     "low_confidence":0,"skipped":5,"failed":0,"calls":3,"duration_ms":41000}},
+ "ai_usage":{"today":{"…":"…"},"last_7_days":{"…":"…"},"error":null},
+ "log_24h":{"warnings":4,"errors":1,"complete":true,
+   "by_category":[{"category":"SyncService","warnings":0,"errors":1}],
+   "recent":[{"time":"…","level":"Error","category":"SyncService","message":"Sync of mailbox (own) failed. (NullReferenceException)"}]}}
+```
+
+- `version`: `<SemVersion> (<ShortCommit>)`, or just the version when
+  there is no commit. `uptime`: `d.hh:mm:ss` (invariant).
+- `outlook`: `unknown`, `available`, `unavailable`, `not_responding`
+  (from `OutlookConnectionState`).
+- `outlook_calls_24h` (`ComCallStats`, kept by `ComWorker`, timestamps
+  only, at most 10,000 per counter, entries older than 24 h dropped):
+  `slow` = COM calls that took at least `SlowCallThreshold` (5 s),
+  counted when they finish, also without a logger; `not_responding` =
+  episodes where the watchdog abandoned a hung call (the "Outlook isn't
+  responding" event).
+- `sync` (`SyncService.Health()`, in memory, plus index reads):
+  `last_cycle` = end of the last cycle (aborted or not) or null;
+  per open mailbox in `MailboxIndexes.Mailboxes` order: `emails`,
+  `last_sync`, `backfill_complete` from `Status()`; `last_error` /
+  `last_error_type` = time and exception type name of the last failed
+  sync of that mailbox (cleared by the next success); `not_mounted` from
+  its last result; `error` = the exception type name when reading this
+  mailbox's index failed (the index fields are null then); `folders` from
+  `ListSyncStates()` (canonical path, `backfill_complete`,
+  `last_reconcile`) with `emails` from `Status().FolderCounts` (0 when
+  missing), sorted by path (ordinal, ignoring case). Without an index or
+  sync service (the index failed to open) `sync` is null.
+- `ai_drafts`: settings `Enabled`, `HasConsent`, `Backend`; `last_source`
+  = `DraftModelSwitch.LastSource` name or null; `last_pass` =
+  `DraftWorker.LastPass` (every automatic pass, including the ones that
+  ended at once, e.g. `Disabled`, `Paused`, `NotSignedIn`; not rescans
+  or manual drafts) or null. Without AI services (index failed or AI
+  set-up failed) `ai_drafts` is null.
+- `ai_usage` (own index, `EmailIndex.AiUsageGroups(since)`): `today`
+  (since local midnight, the §19.13 rule) and `last_7_days` (since now −
+  7 × 24 h), each
+  `{"calls","calls_without_token_data","input","output","cache_read","cache_creation","calls_with_cache_read","by_backend":[{"backend","calls","input","output","cache_read","cache_creation","calls_with_cache_read"}],"by_kind":[{"kind",…same…}]}`
+  (null token values count as 0; groups sorted by name, ordinal; empty
+  lists when there were no calls). `backend` is `api` or `cli` as stored
+  (§19.13): the saved key and the environment key both record `api`. A
+  failing read gives null `today`/`last_7_days` and `error` = the
+  exception type name. `calls_with_cache_read` counts calls with
+  `cache_read > 0` (§29.7 shows up here).
+- `log_24h` (`RecentLogProvider`, below): `warnings`/`errors` = entries
+  in the last 24 h at Warning / at Error or Critical; `by_category`
+  sorted by errors, then warnings (both descending), then category
+  (ordinal); `recent` = the newest 10 entries (any age), newest first;
+  `complete` = false when an entry younger than 24 h was evicted from the
+  buffer (the counts are then a lower bound).
+- Never throws except `OperationCanceledException`: each section that
+  fails gives its `error` field with the exception type name. Logging:
+  one Debug line `clippy_health: {Ms} ms`.
+
+**Recent-log buffer** (`RecentLogProvider : ILoggerProvider`, Core,
+`RecentLog.cs`). Added to the app's logger factory and to the MCP host's
+logging, next to the file log (§5.1). It keeps, in memory only, the
+newest **500** entries at **Warning or above** from every category,
+regardless of the `LogLevel` setting (nothing is written anywhere). An
+entry is the local time, the level, the short category (the text after
+`ClippysRevenge.Core.` or `ClippysRevenge.App.` when the category starts
+with one, else the whole category) and a message built only from:
+1. the formatter's output (the message template filled with its
+   arguments; callers already never log mail text, subjects, addresses
+   of correspondents, file names, domains, prompts, model output or
+   secrets: §5.1, §19.11, §21.10, §26.11, §28.11), then
+2. `LogScrubber.Clean`: `LogRedactor.Redact` with the same secrets as
+   the file log (the token, the saved API key, the environment key),
+   then email addresses → `<email>`, URLs (`http`, `https`, `file`,
+   `ftp`) → `<link>`, Windows drive paths (`C:\…`), UNC paths (`\\…`)
+   and Unix home-like paths (`/home/…`, `/Users/…`, `/mnt/…`, `/tmp/…`)
+   → `<path>`, control characters → space, whitespace runs → one
+   space, trimmed, cut to **200** characters including a final `…`
+   (never splitting a surrogate pair); the formatter is called with a
+   `null` exception;
+3. when an exception was logged, ` (<exception type name>)` appended
+   (the type's `Name`, no namespace).
+The exception's **message, stack trace, inner exceptions and data are
+never read**, nor are scopes or the state object (only through the
+formatter). `Dispose` does nothing (the buffer lives with the process).
+
+**Tool description** (`ClippyHealthTexts.ToolDescription`):
+`Shows how Clippy itself is doing: version and uptime, the Outlook connection (and how many Outlook calls were slow or hung in the last 24 h), the last sync of each mailbox and folder with any sync error, whether AI drafts are on and the result of the last drafting pass, AI usage today and in the last 7 days (calls and tokens incl. prompt-cache reads and writes, by backend and by kind), and warnings and errors from Clippy's log in the last 24 h with the most recent entries. Use it when the user asks whether Clippy works, why something didn't happen, or what AI drafting costs. Contains no mail text.`
+
+### 29.5 COM collections that yield `null` (App)
+
+Outlook can yield a `null` element from a COM collection while it is
+busy (seen 2026-12-01: `foreach (Outlook.Store store in stores)` gave
+`null`, and `Marshal.ReleaseComObject(null)` threw
+`NullReferenceException`, failing the sync cycle and the AI identity
+read). Rule (§4): **every element taken from a COM collection** (a
+`foreach` over a COM collection or an indexer `coll[i]`) is checked for
+`null` before use and skipped with `continue` (the loop goes on; nothing
+is logged for it), and every release in a `finally` is null-safe. A
+scan (§29.9) enforces it in `src/ClippysRevenge.App`.
+
+### 29.6 Tool refusals in the log (`McpHttpHost`, Core)
+
+A tool that refuses a call throws `McpException` with a message for the
+model (§11). The MCP SDK (ModelContextProtocol 2.4.0) catches it, turns
+it into a `CallToolResult` with `IsError = true` and the text
+`An error occurred invoking '<tool>': <message>`, and logs
+`"<tool>" threw an unhandled exception.` at **Error** (verified against
+the SDK source, `McpServerImpl.cs` at v2.4.0, 2026-12-04: the call-tool
+filters run inside the SDK's try/catch). From M23 the host's tool-call
+filter (§13) catches `McpException` itself (not `McpProtocolException`,
+which still propagates as a JSON-RPC error) and returns the same result
+(`IsError = true`, one `TextContentBlock` with exactly that text,
+`<tool>` being the requested name as received), so the SDK no longer
+logs it, and logs instead at **Information**, category
+`ClippysRevenge.Core.McpHttpHost`, exactly `Tool {Tool} refused the call.`
+(`{Tool}` the activity label, at most 64 characters; never the
+message). The Activity event stays `<tool> failed`. Any other exception
+is untouched: the SDK still logs it at Error and the model gets the
+generic text without the message. Cancellation is untouched.
+
+### 29.7 Prompt caching on the API path (§19.3, §19.7)
+
+Verified 2026-12-04 against the prompt-caching docs
+(platform.claude.com/docs/en/build-with-claude/prompt-caching) and the
+Anthropic C# SDK 13.3.0 (`Anthropic.Models.Messages`):
+`MessageCreateParams.System` is a `MessageCreateParamsSystem?`, which
+converts implicitly from `string` and from `List<TextBlockParam>`;
+`TextBlockParam` has `required string Text` and
+`CacheControlEphemeral? CacheControl`; `new CacheControlEphemeral()` is
+`{"type":"ephemeral"}` (TTL 5 minutes; `Ttl` stays unset). The cached
+prefix is everything up to and including the marked block (order
+`tools` → `system` → `messages`; at most 4 breakpoints). Minimum
+cacheable prefix: 512 tokens for Claude Opus 5.5, Opus 5, Sonnet 5.5,
+Haiku 5.5; 1,024 for Opus 4.8, Sonnet 5, Sonnet 4.6, Opus 4.1, Opus 4,
+Sonnet 4; 2,048 for Opus 4.7; 4,096 for Opus 4.6, Opus 4.5, Haiku 4.5.
+A shorter prefix is simply not cached (no error, no extra cost). Cache
+writes cost 1.25× the input price, reads 0.1× (0.05× for Opus 5.5 and
+Sonnet 5.5).
+
+- **Prompt order** (`DraftPrompt`, both backends, M23): the system
+  prompt is now *stable part* + *per-email tail*. Stable: the template
+  (`SystemTemplate` or `RevisitTemplate`, name and address filled),
+  `MeetingNote` (setting), `ReasonNote` (setting), the facts block
+  (§25.2) and the `<writing_style>` block. Tail, in this order, each
+  after `\n\n`: `RelatedNote` (when the prompt has related mail),
+  `AttachmentsNote` (when it has attachment items), `ManualNote` (manual
+  draft). Before M23 the three tail notes came before the facts and the
+  style block, so a per-email flag changed the text before the large,
+  constant part. With no tail note the system prompt is byte-identical
+  to before; with one, the same notes simply move after
+  `</writing_style>` (the system prompt no longer always ends with the
+  style block). The user prompt is unchanged (it starts with
+  `<context>` and the current time, so it is never cached).
+- `ModelRequest` gains a last optional positional parameter
+  `int CachePrefixChars = 0`: the length of the stable part. The paths
+  that build a draft or revisit prompt (automatic, manual, rescan,
+  revisit) set it; style generation doesn't (one call a week).
+- `AnthropicApiModel`: when `0 < CachePrefixChars <= SystemPrompt.Length`
+  it sends `system` as text blocks: the stable part with
+  `cache_control: {"type":"ephemeral"}`, then the tail as a second block
+  without it (omitted when the tail is empty). Otherwise `system` is the
+  plain string as before. No other request field changes. The CLI path is
+  unchanged (same flags; it receives the same reordered system prompt
+  text and ignores `CachePrefixChars`).
+- **Expected effect**: within 5 minutes of a call with the same stable
+  part (same template, settings, facts and style skill), the next draft
+  or revisit call reads that part from the cache: in an automatic pass
+  or rescan with several model calls, every call after the first. The
+  style skill and facts are most of the stable part (typically 2–6k
+  tokens). An isolated call pays the 1.25× write on that part once, so
+  if most passes make a single call the input cost can rise slightly;
+  `clippy_health` (`ai_usage`: `calls_with_cache_read`, `cache_read`,
+  `cache_creation`) and the `clippy_calls` view show the effect, and
+  `ai_calls.cache_read` / `cache_creation` are recorded as before
+  (§19.13). Decided 2026-12-04 (architect): 5-minute TTL (the 1-hour
+  TTL doubles the write price, and calls are seconds apart within a pass
+  but usually much more than an hour apart between passes).
+
+### 29.8 Automatic style re-learning from edits (§19.6, §27.6)
+
+Before M23 an automatic style update needed 7 days since the last
+generation **and** 20 new style-eligible sent emails. AI-originated sent
+mail is not style-eligible (§19.4), so a user who mostly sends Clippy's
+drafts (after editing them) rarely reaches 20, and the edits reached the
+skill only through **Regenerate**. From M23 an automatic run is also due
+when:
+
+- `RelearnFromEdits` (new setting, default `true`) and `LearnFromEdits`
+  are on, and
+- at least **10** `ai_edits` rows with `similarity < 0.98`
+  (`EditDiff.UnchangedThreshold`) have `sent` strictly after the skill's
+  `state.json` `generatedUtc` (`EmailIndex.EditedDraftsSince`, own
+  index), and
+- the existing conditions hold: 7 days since `generatedUtc`, `Enabled`,
+  `AutoRegenerateStyle` (*Update weekly*), consent, own Sent Items
+  indexed (§19.6 "Sent Items first"), the hourly check interval, the
+  24-hour back-off after a failure, and **the edit check**: a user-edited
+  `SKILL.md` is never replaced by an automatic run (the existing
+  `writing style not updated: you edited it. Use Regenerate in Settings to replace it.`
+  event, once per edit). Regenerate is unchanged.
+
+"A working backend" is given by where the check runs: `BeforePassAsync`
+runs only in a drafting pass that passed the worker's gates (no
+`NotSignedIn` hold); a failed call gets the 24-hour back-off as today.
+The run is the same generation as Regenerate (same corpus, same
+`<my_edits>` block of §27.6, same files and events). When the 20-email
+rule didn't make it due (only the edits did), Clippy first records the
+`Ai` event `writing style: updating after <e> drafts you edited since the last update`
+(`StyleTexts.RelearnEvent(e)`, `<e>` invariant `N0`) and logs
+Information `Writing style: due after {Edits} edited drafts`. Thresholds
+decided 2026-12-04 (architect, as the user proposed): 10 edited drafts,
+at most once per 7 days.
+
+Settings (§19.2): `RelearnFromEdits` (bool, default `true`). Settings →
+AI drafts, *Writing style* group: checkbox
+*Also update after I've edited 10 drafts* (`AiTabTexts.RelearnFromEditsText`)
+on its own row under *Update weekly*, enabled only while *Update weekly*
+and *Learn from how I edit Clippy's drafts* are checked (and the group is
+enabled).
+
+### 29.9 Safety and scans
+
+- No hard rule changes. `explain_draft_decision` and `clippy_health`
+  are `ReadOnly`; they make no COM call, no model call and no network
+  call, and return no mail, draft or model text.
+- New scans:
+  1. `ComNullGuardScanTests`: in `src/ClippysRevenge.App/**/*.cs`, every
+     `foreach (Outlook.<Type> <v> in …)` body starts with
+     `if (<v> is null) continue;`, and every assignment from an indexer
+     inside a loop, `<v> = [(<cast>)]<coll>[<i>];` with `<i>` a loop
+     counter, is followed by `if (<v> is null) continue;` as the next
+     statement. Planted violations are caught.
+  2. `RecentLogTests` (scan part): `RecentLog.cs` never reads
+     `.Message`, `.StackTrace`, `.InnerException` or `.Data` of an
+     exception and never calls `ToString()` on one; the only exception
+     member used is `GetType().Name`.
+  3. `IndexQuerySecurityTests`: `IndexQuery.ViewDdl` output never
+     mentions `ai_draft_texts`, `domain_zone_obs`, `draft_text`,
+     `sent_text`, `fingerprint`, `source_imid` or `conversation_topic`.
+
+### 29.10 Tests
+
+Core:
+- `query_index`: each `clippy_*` view returns the seeded rows with local
+  times; joins `clippy_decisions` ↔ `mail` on `id` and `clippy_drafts` ↔
+  `clippy_revisits` on `draft_id`; denied: `SELECT text FROM
+  ai_draft_texts`, `SELECT draft_text FROM ai_edits`, `SELECT
+  fingerprint FROM ai_drafts`, `SELECT source_imid FROM main.ai_decisions`,
+  a CTE named `clippy_edits` reading `ai_edits.sent_text`, `SELECT
+  count(*) FROM main.ai_draft_texts`; allowed: `SELECT count(*) FROM
+  main.ai_calls`; the new texts.
+- `DraftExplain`: every status and explanation text, every rule text,
+  each draft fate, revisits listed, `you_replied`, `sent` from the own
+  index for a shared-mailbox email, unknown and blank ids, no subject,
+  sender or body in the JSON (seeded with marker strings).
+- `RecentLogProvider`: Warning+ only, capacity 500, scrubbing of every
+  kind (planted email, URL, path, token, `sk-ant-` key), exception type
+  appended and the message never stored (exception with a marker
+  message), 200-character cut, category shortening, 24-hour counts and
+  `complete`; `ComCallStats` counts slow calls without a logger.
+- `ClippyHealth`: shape and values from fakes (sync health, last pass,
+  usage groups, log entries); a throwing index gives `error`.
+- `McpHttpHost`: a tool's `McpException` → the same result text as
+  before, `IsError`, an Information log line
+  `Tool fail_test refused the call.`, no Error line and no message in any
+  log; an `InvalidOperationException` still yields the SDK's Error line;
+  an `McpProtocolException` is still a JSON-RPC error.
+- Prompt caching: `SystemPromptParts` stable/tail split for every flag
+  combination, `Stable + Tail == SystemPrompt(...)`, byte-identical
+  without tail notes; the API request JSON (fake handler) has `system`
+  as two blocks with `cache_control` on the first exactly when
+  `CachePrefixChars` is set, one block without a tail, a plain string
+  without it; draft, manual, rescan and revisit requests set it, style
+  requests don't.
+- Re-learning: due with 10 edited drafts (not 9, and not 10 unchanged
+  ones) since `generatedUtc` and fewer than 20 new sent emails; not due
+  before 7 days, with `RelearnFromEdits` or `LearnFromEdits` off, with
+  `AutoRegenerateStyle` off, or when the skill is edited (the edited
+  event instead); the relearn event text once; settings default and JSON
+  round trip.
+
+Live (`[Trait("live","claude")]`): two API calls with the same stable
+system part (at least 2,048 tokens) a few seconds apart; the second
+reports `cache_read > 0`.

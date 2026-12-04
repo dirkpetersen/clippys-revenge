@@ -343,8 +343,8 @@ counts and names, never mail text, and works while Outlook is closed.
 
 ## Can Claude run its own searches with SQL?
 
-Yes, with [`query_index`](tools.md#query_index): one read-only `SELECT` over three
-views of the index, including full-text search with snippets. Nothing can be changed
+Yes, with [`query_index`](tools.md#query_index): one read-only `SELECT` over nine
+views of the index (your mail, plus Clippy's own AI records), including full-text search with snippets. Nothing can be changed
 and nothing outside those views can be read. See
 [Security](security.md#statistics-and-sql-queries).
 

@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -303,6 +304,7 @@ public sealed class McpHttpHost : IAsyncDisposable
         var hub = _options.Hub;
         var time = _options.Time;
         var version = typeof(McpHttpHost).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+        ILogger? refusalLog = null;
         var mcp = builder.Services
             .AddMcpServer(o => o.ServerInfo = new Implementation { Name = ServerName, Version = version })
             .WithHttpTransport(t => t.Stateless = true)
@@ -319,6 +321,16 @@ public sealed class McpHttpHost : IAsyncDisposable
                         failed = r.IsError == true;
                         return r;
                     }
+                    catch (McpException ex) when (ex is not McpProtocolException)
+                    {
+                        // A correct refusal is not a bug: same result the SDK would build, logged at Information without the message.
+                        refusalLog?.LogInformation("Tool {Tool} refused the call.", name);
+                        return new CallToolResult
+                        {
+                            IsError = true,
+                            Content = [new TextContentBlock { Text = $"An error occurred invoking '{ctx.Params?.Name}': {ex.Message}" }],
+                        };
+                    }
                     finally
                     {
                         hub.Event(ActivityKind.Tool, failed ? name + " failed" : name, time.GetElapsedTime(start));
@@ -328,6 +340,7 @@ public sealed class McpHttpHost : IAsyncDisposable
         _options.ConfigureMcp?.Invoke(mcp);
 
         var app = builder.Build();
+        refusalLog = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(McpHttpHost));
         app.UseBearerAuth();
         app.MapMcp(McpPath);
         FilesEndpoint.Map(app, _options.Links, hub, time,

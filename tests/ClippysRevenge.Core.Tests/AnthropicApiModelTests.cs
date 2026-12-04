@@ -157,6 +157,39 @@ public class AnthropicApiModelTests
     }
 
     [Fact]
+    public async Task CachePrefix_SplitsSystemIntoTwoBlocks()
+    {
+        using var m = Model();
+        await m.RunAsync(Req() with { SystemPrompt = "ABCDxyz", CachePrefixChars = 4 }, TestContext.Current.CancellationToken);
+        var b = Body(_fake.Last);
+        Assert.False(b.TryGetProperty("cache_control", out _));
+        Assert.True(JsonElement.DeepEquals(
+            JsonDocument.Parse("""[{"type":"text","text":"ABCD","cache_control":{"type":"ephemeral"}},{"type":"text","text":"xyz"}]""").RootElement,
+            b.GetProperty("system")));
+    }
+
+    [Fact]
+    public async Task CachePrefix_WholePrompt_IsOneCachedBlock()
+    {
+        using var m = Model();
+        await m.RunAsync(Req() with { SystemPrompt = "ABCD", CachePrefixChars = 4 }, TestContext.Current.CancellationToken);
+        Assert.True(JsonElement.DeepEquals(
+            JsonDocument.Parse("""[{"type":"text","text":"ABCD","cache_control":{"type":"ephemeral"}}]""").RootElement,
+            Body(_fake.Last).GetProperty("system")));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(8)]
+    public async Task CachePrefix_OutOfRange_KeepsPlainString(int n)
+    {
+        using var m = Model();
+        await m.RunAsync(Req() with { SystemPrompt = "ABCDxyz", CachePrefixChars = n }, TestContext.Current.CancellationToken);
+        Assert.Equal("ABCDxyz", Body(_fake.Last).GetProperty("system").GetString());
+    }
+
+    [Fact]
     public async Task WhitespaceSystemPrompt_IsOmitted()
     {
         using var m = Model();
