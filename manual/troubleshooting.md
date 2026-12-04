@@ -6,7 +6,11 @@
 2. Open **Settings, Connection** and press **Test connection**.
 3. Ask Claude to run [`index_status`](tools.md#index_status). It reports whether
    Outlook is running and how far indexing is.
-4. Open the logs: tray menu, **Open log folder**.
+4. Ask Claude to run [`clippy_health`](tools.md#clippy_health). It shows version and
+   uptime, the Outlook connection, the last sync of each mailbox, the last AI drafting
+   pass, AI usage and the warnings and errors of the last 24 hours, without any mail
+   text.
+5. Open the logs: tray menu, **Open log folder**.
 
 ## Outlook is not running
 
@@ -139,6 +143,18 @@ within 15 s`. See [Updates](updates.md) for how updating works.
 
 See [AI drafts](ai-drafts.md) for how it works. Open the [Activity window](activity.md)
 first: it says why a mail got no draft.
+
+### Why did Clippy draft (or not draft) this email?
+
+Ask Claude Code: "Run `explain_draft_decision` for this email." Claude finds the email
+with `search_emails` and gets a plain answer from Clippy's own records: drafted (and
+what happened to the draft), no reply needed, low confidence, skipped by a rule, failed,
+or not looked at yet and why (AI drafts off, mailbox off, not in the Inbox, too old,
+would be skipped). See [`explain_draft_decision`](tools.md#explain_draft_decision). To
+see many emails at once, ask for the `clippy_decisions` view, for example "which mail
+did Clippy skip this week, and why?" ([`query_index`](tools.md#the-clippy_-views)). For
+"is Clippy healthy, and why no drafts today?" ask for `clippy_health`: it shows the last
+drafting pass and any errors. Neither tool shows or changes mail.
 
 ### No drafts appear
 

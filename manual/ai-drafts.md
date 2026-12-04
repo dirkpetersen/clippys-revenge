@@ -1132,6 +1132,37 @@ Today: 18 AI calls, ~210k tokens (in 190k / out 20k)
 This is different from the `Today: <n> of <cap> Claude calls, <d> drafts` line in
 Settings, which counts calls against your daily limit.
 
+### Prompt caching
+
+Every draft request starts with a long, mostly constant part: the instructions, your
+facts and your writing style (typically 2,000 to 6,000 tokens), followed by a short
+part that depends on the email. Since 0.1.5, when Clippy uses an API key, it marks the
+constant part as cacheable (Anthropic's "prompt caching", 5 minutes). If the next call
+comes within 5 minutes with the same constant part, Anthropic bills that part at a
+fraction of the normal input price instead of in full.
+
+- **When it helps.** In an automatic pass or a [rescan](#rescan-emails-from-the-last-24-hours)
+  with several Claude calls, every call after the first reads the part from the cache.
+- **What it costs once.** The first call writes the cache, which costs 1.25 times the
+  normal input price for that part. If most of your passes make a single call, the input
+  cost can rise slightly instead of falling. Reads cost 0.1 times (0.05 times for the
+  newest models).
+- **Claude Code isn't affected.** Calls through Claude Code are sent as before and
+  don't use the cache. In both cases the per-email notes (related mail, attachments,
+  manual draft) now come after your style, so a note no longer changes the constant part.
+- **How to see it.** Ask Claude to run [`clippy_health`](tools.md#clippy_health) and read
+  `ai_usage`: `cache_read` and `cache_creation` are tokens, and `calls_with_cache_read`
+  counts the calls that read from the cache (it is 0 when caching never kicked in). The
+  same numbers per call are in the `clippy_calls` view of
+  [`query_index`](tools.md#the-clippy_-views):
+
+  ```sql
+  SELECT at, kind, input, cache_read, cache_creation
+  FROM clippy_calls ORDER BY unix_time DESC LIMIT 20
+  ```
+
+  The [token tally](#token-tally) counts cached input as part of `in`.
+
 ### Drafts and Deleted Items in other languages
 
 Clippy skips mail in **Drafts** and **Deleted Items** when it picks related emails and
@@ -1210,7 +1241,9 @@ edited your writing style skill. Replace your edits with a new version?` with
 
 **Refresh.** With **Update weekly** on, Clippy creates the skill before the first
 drafting pass if there isn't one, and then refreshes it at most once every 7 days
-when at least 20 new sent emails have appeared.
+when at least 20 new sent emails have appeared. Since 0.1.5 it also refreshes it when
+you have [edited 10 drafts](#re-learning-after-10-edited-drafts) since the last update,
+still at most once every 7 days.
 
 **The first skill is built as soon as your Sent Items are indexed.** The style comes
 from Clippy's index, so Clippy indexes **Sent Items first**, before the Inbox, and
@@ -1379,8 +1412,9 @@ window; only counts do.
 ### When your edits go to Claude
 
 Nothing about your edits leaves your PC when you send a reply. It leaves only at the
-**writing-style update**: the automatic weekly one, or when you press **Regenerate** in
-Settings (the usual [edit check](#your-writing-style) for a style you edited still
+**writing-style update**: the automatic one (weekly, or after
+[10 edited drafts](#re-learning-after-10-edited-drafts)), or when you press
+**Regenerate** in Settings (the usual [edit check](#your-writing-style) for a style you edited still
 applies). That update then does this:
 
 1. If the setting is on and at least **3** edited pairs from the last 90 days have
@@ -1404,6 +1438,30 @@ style without them.
 
 The result line in Settings stays `Writing style updated from <n> sent emails.` The
 update still needs at least 20 suitable sent emails: the edits only add to them.
+
+### Re-learning after 10 edited drafts
+
+Before 0.1.5 the automatic update needed 20 new sent emails of your own, and mail
+that started as a Clippy draft doesn't count for that. If you mostly send Clippy's
+drafts after editing them, your edits could take weeks to reach your style, unless you
+pressed **Regenerate**. Since 0.1.5 an automatic update is also due when **all** of
+these hold:
+
+- **Also update after I've edited 10 drafts** (Settings, AI drafts, under **Update
+  weekly**) and **Learn from how I edit Clippy's drafts** are both on. The new
+  check box is on by default.
+- At least **10** drafts you edited and sent (their similarity to the draft is below
+  98 percent) have been matched since the last style update.
+- The usual conditions hold: at least 7 days since the last update, AI drafts and
+  **Update weekly** are on, you have given consent, your Sent Items are indexed, and
+  your style file isn't one you edited yourself (that is never replaced
+  automatically, see [Your writing style](#your-writing-style)).
+
+When it runs only because of your edits, Activity says `writing style: updating after
+10 drafts you edited since the last update` (with the real number). The update is the
+same as **Regenerate**, so it still needs at least 20 suitable sent emails and adds the
+"Edits I usually make to drafts" section. **Regenerate** is unchanged and never waits.
+Turn the new check box off and only the weekly rule stays.
 
 ### What you see in Activity
 
