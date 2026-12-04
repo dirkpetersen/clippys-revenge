@@ -227,6 +227,17 @@ public sealed partial class EmailIndex
         return new AiEditsForStyle(pairs, (int)Math.Min(unchanged, int.MaxValue));
     }
 
+    /// <summary>Number of ai_edits rows with sent &gt; since (strictly, UTC seconds) and similarity &lt;
+    /// EditDiff.UnchangedThreshold. Own index only by convention.</summary>
+    public int EditedDraftsSince(DateTimeOffset since)
+    {
+        using var conn = OpenConnection();
+        var n = conn.ExecuteScalar<long>(
+            "SELECT count(*) FROM ai_edits WHERE sent > @since AND similarity < @t",
+            new { since = since.ToUnixTimeSeconds(), t = EditDiff.UnchangedThreshold });
+        return (int)Math.Min(n, int.MaxValue);
+    }
+
     private static AiDraftText ToDraftText(DraftTextRow r) =>
         new(r.DraftEntryId, r.Mailbox, r.SourceImid, DateTimeOffset.FromUnixTimeSeconds(r.Created), r.Text,
             StateFromDb(r.State), DateTimeOffset.FromUnixTimeSeconds(r.Updated));

@@ -166,6 +166,7 @@ public static class AiTabTexts
     public const string RelatedMailText = "Include related earlier emails";
     public const string ReadAttachmentsText = "Read attachments and synced shared files for drafts";
     public const string LearnFromEditsText = "Learn from how I edit Clippy's drafts";
+    public const string RelearnFromEditsText = "Also update after I've edited 10 drafts";
     public const string ReasonLineText = "Start each draft with a highlighted note on why it was drafted";
     public const string MeetingTimesText = "Offer meeting times when an email asks for a meeting";
     public const string MeetingCountLabel = "Number of times to offer";

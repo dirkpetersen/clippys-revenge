@@ -48,6 +48,7 @@ public class StyleSkillEditsTests : IDisposable
     };
     private readonly EmailIndex _ix;
     private readonly StyleSkill _skill;
+    private readonly StyleSkillFiles _files;
     private int _seq;
 
     public StyleSkillEditsTests()
@@ -55,7 +56,7 @@ public class StyleSkillEditsTests : IDisposable
         Directory.CreateDirectory(_root);
         _hub = new ActivityHub(_time);
         _ix = new EmailIndex(Path.Combine(_root, "index.db"));
-        var files = new StyleSkillFiles(StylePaths.Default(Path.Combine(_root, "home"), Path.Combine(_root, "appdata")));
+        var files = _files = new StyleSkillFiles(StylePaths.Default(Path.Combine(_root, "home"), Path.Combine(_root, "appdata")));
         _skill = new StyleSkill(files, () => _ix, () => _model, () => _settings, () => [], _hub, _time, _log);
         AddSent(30);
     }
@@ -223,6 +224,169 @@ public class StyleSkillEditsTests : IDisposable
         Assert.Single(_log.Lines, l => l.Level == LogLevel.Warning
             && l.Text == "Writing style: reading edited drafts failed (SqliteException)");
         AssertNoMarks();
+    }
+
+    // --- M23.8: automatic re-learning after 10 edited drafts (SPEC 29.8) ---
+
+    private const string RelearnText = "writing style: updating after 10 drafts you edited since the last update";
+
+    /// <summary>First generation at T0, then 8 days pass. No new sent mail, so only edits can make a run due.</summary>
+    private async Task GeneratedEightDaysAgo()
+    {
+        await Run();
+        _model.Requests.Clear();
+        _time.Advance(TimeSpan.FromDays(8));
+    }
+
+    /// <summary>count edits sent after the first generation (T0 + 1 day + i hours).</summary>
+    private void EditedAfterGeneration(int count, double similarity, string prefix = "R")
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var imid = $"<{prefix}{i}@x>";
+            _ix.RecordAiDraftText(prefix + "D" + i, "", imid, T0.AddHours(1), "x");
+            Assert.True(_ix.StoreEdit(prefix + "D" + i, imid,
+                new AiEdit(prefix + "SENT" + i, T0.AddDays(1).AddHours(i), similarity, 10, 10, null, null), T0.AddDays(1)));
+        }
+    }
+
+    private int RelearnEvents() => AiEvents().Count(e => e.Summary == RelearnText);
+
+    [Fact]
+    public async Task Ten_edited_drafts_make_the_automatic_run_due()
+    {
+        await GeneratedEightDaysAgo();
+        EditedAfterGeneration(10, 0.5);
+
+        var r = await _skill.RunIfDueAsync(Owner, Ct);
+
+        Assert.IsType<StyleRunResult.Updated>(r);
+        Assert.Single(_model.Requests);
+        var summaries = AiEvents().Select(e => e.Summary).ToList();
+        var relearn = summaries.IndexOf(RelearnText);
+        Assert.True(relearn >= 0);
+        Assert.StartsWith("writing style updated", summaries[summaries.Count - 1]);
+        Assert.True(relearn < summaries.Count - 1);
+        Assert.Contains(_log.Lines, l => l.Level == LogLevel.Information && l.Text == "Writing style: due after 10 edited drafts");
+    }
+
+    [Fact]
+    public async Task Nine_edited_drafts_are_not_enough()
+    {
+        await GeneratedEightDaysAgo();
+        EditedAfterGeneration(9, 0.5);
+        Assert.IsType<StyleRunResult.NotDue>(await _skill.RunIfDueAsync(Owner, Ct));
+        Assert.Empty(_model.Requests);
+        Assert.Equal(0, RelearnEvents());
+    }
+
+    [Fact]
+    public async Task Unchanged_drafts_do_not_count()
+    {
+        await GeneratedEightDaysAgo();
+        EditedAfterGeneration(10, 0.99);
+        Assert.IsType<StyleRunResult.NotDue>(await _skill.RunIfDueAsync(Owner, Ct));
+        Assert.Empty(_model.Requests);
+    }
+
+    [Fact]
+    public async Task Not_before_seven_days()
+    {
+        await Run();
+        _model.Requests.Clear();
+        _time.Advance(TimeSpan.FromDays(6));
+        EditedAfterGeneration(10, 0.5);
+        Assert.IsType<StyleRunResult.NotDue>(await _skill.RunIfDueAsync(Owner, Ct));
+        Assert.Empty(_model.Requests);
+    }
+
+    [Theory]
+    [InlineData("relearn")]
+    [InlineData("learn")]
+    [InlineData("weekly")]
+    public async Task Switched_off_settings_make_it_not_due(string off)
+    {
+        await GeneratedEightDaysAgo();
+        EditedAfterGeneration(10, 0.5);
+        if (off == "relearn") _settings.RelearnFromEdits = false;
+        if (off == "learn") _settings.LearnFromEdits = false;
+        if (off == "weekly") _settings.AutoRegenerateStyle = false;
+        Assert.IsType<StyleRunResult.NotDue>(await _skill.RunIfDueAsync(Owner, Ct));
+        Assert.Empty(_model.Requests);
+        Assert.Equal(0, RelearnEvents());
+    }
+
+    [Fact]
+    public async Task An_edited_skill_file_wins_over_the_edits_rule()
+    {
+        await GeneratedEightDaysAgo();
+        EditedAfterGeneration(10, 0.5);
+        File.AppendAllText(_files.Paths.UserSkillFile, "my own words");
+        Assert.IsType<StyleRunResult.Edited>(await _skill.RunIfDueAsync(Owner, Ct));
+        Assert.Empty(_model.Requests);
+        Assert.Equal(1, AiEvents().Count(e => e.Summary == StyleTexts.EditedEvent));
+        Assert.Equal(0, RelearnEvents());
+    }
+
+    [Fact]
+    public async Task The_sent_rule_takes_precedence_without_a_relearn_event()
+    {
+        await GeneratedEightDaysAgo();
+        EditedAfterGeneration(10, 0.5);
+        var list = new List<IndexedEmail>();
+        for (int i = 0; i < 25; i++)
+        {
+            int n = ++_seq;
+            list.Add(new IndexedEmail
+            {
+                EntryId = "E" + n, Folder = "Sent Items", Subject = "Hi", To = $"x{n}@other.org",
+                EventTime = T0.AddDays(2).AddMinutes(i),
+                Body = $"NEWW{n:00} thanks for the note, I will look at it soon.",
+            });
+        }
+        _ix.UpsertBatch(list);
+
+        Assert.IsType<StyleRunResult.Updated>(await _skill.RunIfDueAsync(Owner, Ct));
+        Assert.Equal(0, RelearnEvents());
+    }
+
+    [Fact]
+    public async Task A_run_resets_the_count()
+    {
+        await GeneratedEightDaysAgo();
+        EditedAfterGeneration(10, 0.5);
+        Assert.IsType<StyleRunResult.Updated>(await _skill.RunIfDueAsync(Owner, Ct));
+        _model.Requests.Clear();
+        _time.Advance(TimeSpan.FromDays(8));
+        Assert.IsType<StyleRunResult.NotDue>(await _skill.RunIfDueAsync(Owner, Ct));
+        Assert.Empty(_model.Requests);
+    }
+
+    [Fact]
+    public void Texts_and_default()
+    {
+        Assert.Equal(RelearnText.Replace("10 drafts", "12 drafts"), StyleTexts.RelearnEvent(12));
+        Assert.Equal("Also update after I've edited 10 drafts", AiTabTexts.RelearnFromEditsText);
+        Assert.Equal(10, StyleSkill.MinEditedDraftsForRelearn);
+        Assert.True(new AiDraftingSettings().RelearnFromEdits);
+        var back = JsonSerializer.Deserialize<AiDraftingSettings>(JsonSerializer.Serialize(new AiDraftingSettings { RelearnFromEdits = false }));
+        Assert.False(back!.RelearnFromEdits);
+        Assert.True(JsonSerializer.Deserialize<AiDraftingSettings>("{}")!.RelearnFromEdits);
+    }
+
+    [Fact]
+    public void EditedDraftsSince_counts_strictly_after_and_below_the_threshold()
+    {
+        void Row(string id, DateTimeOffset sent, double sim)
+        {
+            _ix.RecordAiDraftText("D" + id, "", "<" + id + "@x>", sent.AddDays(-1), "x");
+            Assert.True(_ix.StoreEdit("D" + id, "<" + id + "@x>", new AiEdit(id, sent, sim, 1, 1, null, null), T0));
+        }
+        Row("a", T0.AddSeconds(10), 0.5);
+        Row("b", T0.AddSeconds(20), 0.99);
+        Row("c", T0, 0.4);
+        Row("d", T0.AddSeconds(30), 0.97);
+        Assert.Equal(2, _ix.EditedDraftsSince(T0));
     }
 
     [Fact]
