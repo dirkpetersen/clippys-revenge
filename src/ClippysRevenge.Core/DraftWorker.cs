@@ -550,7 +550,7 @@ public sealed partial class DraftWorker : BackgroundService
         }
     }
 
-    private static bool SharedAiEnabled(Settings s, string key)
+    internal static bool SharedAiEnabled(Settings s, string key)
     {
         foreach (var sm in s.SharedMailboxes ?? [])
             if (sm is { Enabled: true, AiDrafts: true } && MailboxIndexes.Normalize(sm.Smtp) == key) return true;
