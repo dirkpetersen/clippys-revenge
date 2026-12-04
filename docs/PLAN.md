@@ -252,7 +252,7 @@ Parallel: M22.1 first. Then M22.2 and M22.3 in parallel (disjoint files). M22.4 
 - [ ] M22.8 End-to-end check by the user: after the v0.1.4 release, (a) with `ANTHROPIC_API_KEY` set and no saved key, open **Set up AI…**, see the masked key, press Check, **Store this key in Clippy**, and confirm the key field shows `************`, the Settings status reads `✓ Saved API key works (…)` and the tray says `Uses the saved API key`; (b) Remove key…, then with the variable set check the status `✓ API key from ANTHROPIC_API_KEY works (…)`; (c) run setup again, choose **I don't want to use an API key**, check that Settings shows *Claude Code on this PC*, that **Sign in to Claude Code** opens a Claude Code window where you sign in with your organization's account, and that Re-check shows `✓ Claude Code … signed in`; (d) on a test PC without Claude Code (or after renaming `claude.exe`), **Install Claude Code** opens PowerShell with the shown command and Re-check finds it; (e) draft one reply in each mode and check the Activity events and that the log has no key. Record the result in the Log `{arch:skip}` (deps: M22.7 released)
 
 ## M23 Observability and cost: own records in `query_index`, `explain_draft_decision`, `clippy_health`, null COM elements, refusals at Information, prompt caching, style re-learning (SPEC §29, §3, §4, §5.1, §11, §11.12, §19.2, §19.6, §25.1, §26.6, §18 2026-12-04; user requests 2026-12-04, all seven approved; no hard-rule change) — deps: M22 done
-- Review: [ ] pending
+- Review: [x] done (c683be9)
 
 Parallel: Wave 1, all in parallel (disjoint files): M23.1, M23.2, M23.3, M23.4, M23.5, M23.8. M23.6 after M23.4 and M23.5 (M23.4 changes one modifier in `DraftWorker.cs`). M23.7 after M23.6 (both touch `DraftWorker.cs`). M23.9 after M23.2, M23.3, M23.4 and M23.6 (it wires everything in `Program.cs`). M23.10 (live) after M23.7, alongside M23.9. M23.11 (docs, version) after M23.9 and M23.10. M23.12 after the release.
 
@@ -419,3 +419,4 @@ Append one line per finished task: `YYYY-MM-DD M#.# <short summary> (<commit>)`.
 2026-12-04 M23.7 prompt caching: stable system prefix with cache_control, per-email notes last (b6e896d)
 2026-12-04 M23.11 user docs for v0.1.5, version 0.1.5 (fe45dc4)
 2026-12-04 M23.10 live prompt-cache test (43ba9f1)
+2026-12-04 M23 review: APPROVED, no blocking; nits fixed c683be9; flaky DraftWorker loop test timeout raised fe2fe27; version 0.1.5
