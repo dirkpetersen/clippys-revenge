@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -530,11 +530,120 @@ public partial class McpHttpHostTests
             var all = Directory.EnumerateFiles(dir).Select(File.ReadAllText).ToList();
             Assert.NotEmpty(all);
             Assert.All(all, t => Assert.DoesNotContain("zebra7731", t));
-            Assert.Contains(all, t => t.Contains("ModelContextProtocol.McpException", StringComparison.Ordinal));
+            Assert.Contains(all, t => t.Split('\n').Any(l => l.Contains("INF", StringComparison.Ordinal)
+                && l.Contains("Tool secret_fail_test refused the call.", StringComparison.Ordinal)));
         }
         finally
         {
             try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
+    }
+
+    private sealed class RefusalCapture : ILoggerProvider
+    {
+        public List<(string Category, LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => new Cat(this, categoryName);
+
+        public void Dispose()
+        {
+        }
+
+        public List<(string Category, LogLevel Level, string Message, Exception? Exception)> Snapshot()
+        {
+            lock (Entries)
+            {
+                return [.. Entries];
+            }
+        }
+
+        private sealed class Cat(RefusalCapture p, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (p.Entries)
+                {
+                    p.Entries.Add((category, logLevel, formatter(state, exception), exception));
+                }
+            }
+        }
+    }
+
+    [McpServerToolType]
+    public sealed class RefusalTools
+    {
+        [McpServerTool(Name = "crash_test"), Description("crash")]
+        public string Crash() => throw new InvalidOperationException("kaboom");
+
+        [McpServerTool(Name = "protocol_test"), Description("protocol")]
+        public string Protocol() => throw new McpProtocolException("bad", McpErrorCode.InvalidParams);
+    }
+
+    [Fact]
+    public async Task Refusal_ResultTextUnchanged_LoggedAtInformation_ActivityFailed()
+    {
+        var cap = new RefusalCapture();
+        await using var f = await Started(logging: b => b.AddProvider(cap));
+        await using var c = await Client(f.Port);
+        var r = await c.CallToolAsync("fail_test", cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(r.IsError);
+        var block = Assert.IsType<TextContentBlock>(Assert.Single(r.Content));
+        Assert.Equal("An error occurred invoking 'fail_test': boom", block.Text);
+
+        var log = cap.Snapshot();
+        var e = Assert.Single(log, x => x.Message == "Tool fail_test refused the call.");
+        Assert.Equal("ClippysRevenge.Core.McpHttpHost", e.Category);
+        Assert.Equal(LogLevel.Information, e.Level);
+        Assert.Null(e.Exception);
+        Assert.DoesNotContain(log, x => x.Level >= LogLevel.Warning);
+
+        Assert.True(await WaitFor(() => f.Hub.GetEvents().Count == 1));
+        Assert.Equal("fail_test failed", f.Hub.GetEvents()[^1].Summary);
+    }
+
+    [Fact]
+    public async Task Refusal_MessageNeverLogged()
+    {
+        var cap = new RefusalCapture();
+        await using var f = await Started(b => b.WithTools<SecretFailTools>(), logging: b => b.AddProvider(cap));
+        await using var c = await Client(f.Port);
+        var r = await c.CallToolAsync("secret_fail_test", cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Contains("zebra7731", Assert.IsType<TextContentBlock>(r.Content[0]).Text);
+        Assert.All(cap.Snapshot(), x =>
+        {
+            Assert.DoesNotContain("zebra7731", x.Message);
+            Assert.DoesNotContain("zebra7731", x.Exception?.ToString() ?? "");
+        });
+    }
+
+    [Fact]
+    public async Task OtherException_StillErrorFromSdk()
+    {
+        var cap = new RefusalCapture();
+        await using var f = await Started(b => b.WithTools<RefusalTools>(), logging: b => b.AddProvider(cap));
+        await using var c = await Client(f.Port);
+        var r = await c.CallToolAsync("crash_test", cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(r.IsError);
+        var text = Assert.IsType<TextContentBlock>(Assert.Single(r.Content)).Text;
+        Assert.Equal("An error occurred invoking 'crash_test'.", text);
+        Assert.DoesNotContain("kaboom", text);
+        Assert.Contains(cap.Snapshot(), x => x.Level == LogLevel.Error
+            && x.Category.StartsWith("ModelContextProtocol", StringComparison.Ordinal)
+            && x.Message == "\"crash_test\" threw an unhandled exception.");
+    }
+
+    [Fact]
+    public async Task ProtocolException_StillJsonRpcError()
+    {
+        var cap = new RefusalCapture();
+        await using var f = await Started(b => b.WithTools<RefusalTools>(), logging: b => b.AddProvider(cap));
+        await using var c = await Client(f.Port);
+        await Assert.ThrowsAsync<McpProtocolException>(async () =>
+            await c.CallToolAsync("protocol_test", cancellationToken: TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(cap.Snapshot(), x => x.Message == "Tool protocol_test refused the call.");
     }
 }
