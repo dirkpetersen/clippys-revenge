@@ -59,7 +59,8 @@ internal sealed partial class SettingsForm
     private readonly Label _aiStyleStatus = new() { AutoEllipsis = true };
     private readonly CheckBox _aiWeekly = new() { Text = "Update weekly" };
     private readonly CheckBox _aiLearnEdits = new() { Text = AiTabTexts.LearnFromEditsText };
-    private readonly Button _aiView = new() { Text = "View" };
+    private readonly CheckBox _aiRelearn = new() { Text = AiTabTexts.RelearnFromEditsText };
+    private readonly Button _aiView =new() { Text = "View" };
     private readonly Button _aiRegen = new() { Text = "Regenerate…" };
     private readonly Button _aiOpen = new() { Text = "Open in editor" };
     private readonly Label _aiStyleNote = new() { ForeColor = SystemColors.GrayText };
@@ -144,13 +145,14 @@ internal sealed partial class SettingsForm
         Put(p, _aiStyleStatus, 110, 936, 520, 20);
         Put(p, _aiWeekly, 8, 960, 200, 24);
         Put(p, _aiLearnEdits, 214, 960, 416, 24);
-        Put(p, _aiView, 8, 990, 70, 26);
-        Put(p, _aiRegen, 84, 990, 110, 26);
-        Put(p, _aiOpen, 200, 990, 120, 26);
-        Put(p, _aiStyleNote, 8, 1022, 620, 34);
+        Put(p, _aiRelearn, 8, 990, 416, 24);
+        Put(p, _aiView, 8, 1020, 70, 26);
+        Put(p, _aiRegen, 84, 1020, 110, 26);
+        Put(p, _aiOpen, 200, 1020, 120, 26);
+        Put(p, _aiStyleNote, 8, 1052, 620, 34);
 
-        Put(p, _aiToday, 8, 1064, 620, 20);
-        Put(p, _aiManual, 8, 1088, 620, 20);
+        Put(p, _aiToday, 8, 1094, 620, 20);
+        Put(p, _aiManual, 8, 1118, 620, 20);
         _tabs.TabPages.Add(p);
 
         foreach (var e in AiDraftingSettings.Efforts) _aiEffort.Items.Add(e);
@@ -211,8 +213,17 @@ internal sealed partial class SettingsForm
         _aiRelated.CheckedChanged += (_, _) => { if (!_binding) AiDraft.RelatedMail = _aiRelated.Checked; };
         _aiReason.CheckedChanged += (_, _) => { if (!_binding) AiDraft.ReasonLine = _aiReason.Checked; };
         _aiAttachments.CheckedChanged += (_, _) => { if (!_binding) AiDraft.ReadAttachments = _aiAttachments.Checked; };
-        _aiWeekly.CheckedChanged += (_, _) => { if (!_binding) AiDraft.AutoRegenerateStyle = _aiWeekly.Checked; };
-        _aiLearnEdits.CheckedChanged += (_, _) => { if (!_binding) AiDraft.LearnFromEdits = _aiLearnEdits.Checked; };
+        _aiWeekly.CheckedChanged += (_, _) =>
+        {
+            if (!_binding) AiDraft.AutoRegenerateStyle = _aiWeekly.Checked;
+            UpdateRelearnEnabled();
+        };
+        _aiLearnEdits.CheckedChanged += (_, _) =>
+        {
+            if (!_binding) AiDraft.LearnFromEdits = _aiLearnEdits.Checked;
+            UpdateRelearnEnabled();
+        };
+        _aiRelearn.CheckedChanged += (_, _) => { if (!_binding) AiDraft.RelearnFromEdits = _aiRelearn.Checked; };
         _aiExclude.TextChanged += (_, _) => { if (!_binding) AiDraft.ExcludeSenders = AiSettingsLines.Parse(_aiExclude.Text); };
         _aiInclude.TextChanged += (_, _) => { if (!_binding) AiDraft.IncludeOnlySenders = AiSettingsLines.Parse(_aiInclude.Text); };
         foreach (var t in new[] { _aiModel, _aiCliPath, _aiCap, _aiMinConf, _aiMaxAge, _aiMeetingCount, _aiExclude, _aiInclude })
@@ -277,12 +288,16 @@ internal sealed partial class SettingsForm
 
         if (_s.Ai.Style is null)
         {
-            foreach (var c in new Control[] { _aiWeekly, _aiLearnEdits, _aiView, _aiRegen, _aiOpen }) c.Enabled = false;
+            foreach (var c in new Control[] { _aiWeekly, _aiLearnEdits, _aiRelearn, _aiView, _aiRegen, _aiOpen }) c.Enabled = false;
             _aiStyleNote.Text = AiTabTexts.NoIndex;
         }
         _aiToday.Visible = _s.Ai.Today is not null;
         _aiFactsStatus.Visible = _s.Ai.Facts is not null;
     }
+
+    /// <summary>SPEC 29.8: the re-learn box is usable only with a style index, Update weekly and Learn from edits.</summary>
+    private void UpdateRelearnEnabled() =>
+        _aiRelearn.Enabled = _s.Ai.Style is not null && _aiWeekly.Checked && _aiLearnEdits.Checked;
 
     /// <summary>Called from BindAll (under the form's binding guard): shows the draft in the tab.</summary>
     private void BindAi()
@@ -313,6 +328,8 @@ internal sealed partial class SettingsForm
             _aiMeetingCount.Text = d.MeetingTimeOptions.ToString(CultureInfo.InvariantCulture);
             _aiWeekly.Checked = d.AutoRegenerateStyle;
             _aiLearnEdits.Checked = d.LearnFromEdits;
+            _aiRelearn.Checked = d.RelearnFromEdits;
+            UpdateRelearnEnabled();
             _aiExclude.Text = AiSettingsLines.Join(d.ExcludeSenders);
             _aiInclude.Text = AiSettingsLines.Join(d.IncludeOnlySenders);
             _aiOwnBox.Checked = d.Enabled;
