@@ -32,6 +32,9 @@ public sealed class SyncService : BackgroundService
     private bool _running;
     private DateTimeOffset? _lastSync;
     private DateTimeOffset? _cycleEnd;
+    private bool _lastCycleAborted;
+    private readonly Dictionary<string, (DateTimeOffset? LastError, string? Type, bool NotMounted)> _health =
+        new(StringComparer.Ordinal);
     private int _rebuilds;
     private bool _ownSentComplete;
 
@@ -351,6 +354,7 @@ public sealed class SyncService : BackgroundService
                     _cycleCts = null;
                     _running = false;
                     _cycleEnd = now;
+                    _lastCycleAborted = aborted;
                     if (!aborted) _lastSync = now;
                 }
             }
@@ -428,6 +432,11 @@ public sealed class SyncService : BackgroundService
         catch (Exception ex) when (!stop.IsCancellationRequested)
         {
             _log?.LogError(ex, "Sync of mailbox {Mailbox} failed.", key.Length == 0 ? "(own)" : key);
+            lock (_lock)
+            {
+                _health.TryGetValue(key, out var prev);
+                _health[key] = (_time.GetUtcNow(), ex.GetType().Name, prev.NotMounted);
+            }
             _hub.Event(ActivityKind.Error, "sync failed: " + Truncate(ex.Message, 200), mailbox: key);
             lock (_lock)
             {
@@ -449,6 +458,7 @@ public sealed class SyncService : BackgroundService
     private void OnSuccess(MailboxSyncResult r, long total)
     {
         var key = r.Mailbox;
+        lock (_lock) _health[key] = (null, null, r.NotMounted);
         if (r.NotMounted)
         {
             bool first;
@@ -475,6 +485,19 @@ public sealed class SyncService : BackgroundService
             _hub.Event(ActivityKind.Error, $"folder \"{path}\" not found; skipped", mailbox: key);
         if (r.BackfillFinished)
             _balloons.Post(BalloonTexts.BackfillDone(SyncLabels.MailboxName(key), total));
+    }
+
+    /// <summary>In-memory health for clippy_health (SPEC 29.4). Never touches SQLite.</summary>
+    public SyncHealth Health()
+    {
+        lock (_lock)
+        {
+            var list = _health
+                .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => new MailboxSyncHealth(kv.Key, kv.Value.LastError, kv.Value.Type, kv.Value.NotMounted))
+                .ToList();
+            return new SyncHealth(_cycleEnd, _lastCycleAborted, _paused, list);
+        }
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];

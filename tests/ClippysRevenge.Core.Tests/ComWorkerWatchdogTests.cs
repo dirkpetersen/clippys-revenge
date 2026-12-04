@@ -383,4 +383,13 @@ public class ComWorkerWatchdogTests
             [OutlookConnectionState.Available, OutlookConnectionState.NotResponding, OutlookConnectionState.Available],
             r.States.ToArray());
     }
+
+    [Fact]
+    public async Task HungCallIsCountedAsNotResponding()
+    {
+        using var r = await Hung(LongRecovery);
+        var gate = r.Gate();
+        await Assert.ThrowsAsync<OutlookNotRespondingException>(() => r.Hang(gate));
+        Assert.Equal(1, r.Worker.CallStats.Last24Hours().NotResponding);
+    }
 }

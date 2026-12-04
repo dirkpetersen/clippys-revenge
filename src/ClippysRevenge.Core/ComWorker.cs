@@ -16,6 +16,9 @@ public sealed class ComWorkerOptions
     public string ThreadName { get; init; } = "OutlookWorker";
     public ILogger? Logger { get; init; }
 
+    /// <summary>Counts slow and hung calls (SPEC 29.4). Null = the worker makes its own.</summary>
+    public ComCallStats? CallStats { get; init; }
+
     /// <summary>A COM call running longer than this is logged (name and duration only). SPEC 2.</summary>
     public TimeSpan SlowCallThreshold { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -176,7 +179,10 @@ public class ComWorker<TApp> : IDisposable where TApp : class
         ArgumentOutOfRangeException.ThrowIfLessThan(_options.MaxAbandonedThreads, 1, nameof(options));
         _backoff = new AttachBackoff(_options.InitialBackoff, _options.MaxBackoff);
         _log = _options.Logger;
+        CallStats = _options.CallStats ?? new ComCallStats();
     }
+
+    public ComCallStats CallStats { get; }
 
     public OutlookConnectionState State => (OutlookConnectionState)_state;
 
@@ -602,15 +608,13 @@ public class ComWorker<TApp> : IDisposable where TApp : class
     // Logs name and duration only. The timer line is what shows a call that never returns.
     private T TimedCall<T>(string name, Func<T> call)
     {
-        if (_log is null)
-        {
-            return call();
-        }
         var threshold = _options.SlowCallThreshold;
         var sw = Stopwatch.StartNew();
-        using var timer = new Timer(
-            _ => _log.LogWarning("COM call {Name} is still running after {Seconds:F0} s.", name, threshold.TotalSeconds),
-            null, threshold, Timeout.InfiniteTimeSpan);
+        using var timer = _log is null
+            ? null
+            : new Timer(
+                _ => _log.LogWarning("COM call {Name} is still running after {Seconds:F0} s.", name, threshold.TotalSeconds),
+                null, threshold, Timeout.InfiniteTimeSpan);
         try
         {
             return call();
@@ -619,7 +623,8 @@ public class ComWorker<TApp> : IDisposable where TApp : class
         {
             if (sw.Elapsed >= threshold)
             {
-                _log.LogWarning("COM call {Name} took {Seconds:F1} s.", name, sw.Elapsed.TotalSeconds);
+                CallStats.RecordSlow();
+                _log?.LogWarning("COM call {Name} took {Seconds:F1} s.", name, sw.Elapsed.TotalSeconds);
             }
         }
     }
@@ -741,6 +746,7 @@ public class ComWorker<TApp> : IDisposable where TApp : class
 
         var seconds = timeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture);
         var text = $"Outlook isn't responding: a call took longer than {seconds} s";
+        CallStats.RecordNotResponding();
         try
         {
             _hub.Event(ActivityKind.Error, text);

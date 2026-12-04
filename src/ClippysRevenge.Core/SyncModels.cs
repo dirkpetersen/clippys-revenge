@@ -59,6 +59,11 @@ public sealed record MailboxSyncResult(
 
 public sealed record SyncCycleResult(IReadOnlyList<MailboxSyncResult> Mailboxes, bool Aborted);
 
+public sealed record MailboxSyncHealth(string Mailbox, DateTimeOffset? LastError, string? LastErrorType, bool NotMounted);
+
+public sealed record SyncHealth(DateTimeOffset? LastCycleEnd, bool LastCycleAborted, bool Paused,
+    IReadOnlyList<MailboxSyncHealth> Mailboxes);
+
 public static class FolderPaths
 {
     public const string Inbox = "Inbox";

@@ -79,6 +79,8 @@ public enum DraftPassEnd
 /// <summary>NoReply is needs_reply = false only; LowConfidence counts low_confidence skips.
 /// ModelCalls counts calls made in this pass. Updated = replace outcomes (new draft saved), Moved = removes that moved
 /// the draft, Kept = keep and low-confidence revisits (SPEC 23.6 "Counting").</summary>
+public sealed record DraftPassSnapshot(DateTimeOffset At, DraftPassResult Result, TimeSpan Duration);
+
 public sealed record DraftPassResult(DraftPassEnd End, int Drafted, int NoReply, int LowConfidence, int Skipped,
     int Failed, int ModelCalls, int Updated = 0, int Moved = 0, int Kept = 0);
 
@@ -428,8 +430,21 @@ public sealed partial class DraftWorker : BackgroundService
         if (p.Rescan) ReleaseHold();
     }
 
+    private DraftPassSnapshot? _lastPass;
+
+    /// <summary>The last automatic pass (any end, not rescans or manual drafts); null before the first (SPEC 29.4).</summary>
+    public DraftPassSnapshot? LastPass => Volatile.Read(ref _lastPass);
+
     /// <summary>One automatic pass, serialized with the loop and the manual path. Exposed for tests.</summary>
     internal async Task<DraftPassResult> RunPassAsync(CancellationToken ct)
+    {
+        var started = _time.GetTimestamp();
+        var result = await RunPassCoreAsync(ct).ConfigureAwait(false);
+        Volatile.Write(ref _lastPass, new DraftPassSnapshot(_time.GetUtcNow(), result, _time.GetElapsedTime(started)));
+        return result;
+    }
+
+    private async Task<DraftPassResult> RunPassCoreAsync(CancellationToken ct)
     {
         // Cheap start checks and style generation (can take minutes) run before the gate, so a manual draft never
         // waits behind them. The checks run again once the gate is held.

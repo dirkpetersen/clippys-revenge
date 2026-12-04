@@ -2,6 +2,12 @@ using Dapper;
 
 namespace ClippysRevenge.Core;
 
+public sealed record AiUsageGroup(string Name, int Calls, long Input, long Output, long CacheRead, long CacheCreation,
+    int CallsWithCacheRead);
+
+public sealed record AiUsageBreakdown(AiUsageTotals Totals, int CallsWithCacheRead,
+    IReadOnlyList<AiUsageGroup> ByBackend, IReadOnlyList<AiUsageGroup> ByKind);
+
 // The ai_calls table (SPEC 9.1, 19.13). Times, kinds and token counts only: never text.
 public sealed partial class EmailIndex
 {
@@ -48,6 +54,43 @@ public sealed partial class EmailIndex
             """,
             new { s = since.ToUnixTimeSeconds() });
         return new AiUsageTotals((int)r.Calls, (int)r.Unknown, r.Input, r.Output, r.CacheRead, r.CacheCreation);
+    }
+
+    /// <summary>Usage over rows with at &gt;= since, overall and grouped by backend and by kind (SPEC 29.4).
+    /// Null token values count as 0; groups sorted by name (ordinal).</summary>
+    public AiUsageBreakdown AiUsageGroups(DateTimeOffset since)
+    {
+        var s = since.ToUnixTimeSeconds();
+        using var conn = OpenConnection();
+        var byBackend = QueryGroups(conn, "backend", s);
+        var byKind = QueryGroups(conn, "kind", s);
+        var withCache = conn.ExecuteScalar<long>("SELECT COUNT(*) FROM ai_calls WHERE at >= @s AND cache_read > 0", new { s });
+        return new AiUsageBreakdown(AiUsageSince(since), (int)withCache, byBackend, byKind);
+    }
+
+    private static List<AiUsageGroup> QueryGroups(Microsoft.Data.Sqlite.SqliteConnection conn, string column, long since)
+    {
+        // column is one of two literals below, never caller input.
+        var sql =
+            $"SELECT {column} AS Name, COUNT(*) AS Calls, COALESCE(SUM(input), 0) AS Input, COALESCE(SUM(output), 0) AS Output, " +
+            "COALESCE(SUM(cache_read), 0) AS CacheRead, COALESCE(SUM(cache_creation), 0) AS CacheCreation, " +
+            "COALESCE(SUM(CASE WHEN cache_read > 0 THEN 1 ELSE 0 END), 0) AS WithCache " +
+            $"FROM ai_calls WHERE at >= @s GROUP BY {column}";
+        return conn.Query<GroupRow>(sql, new { s = since })
+            .OrderBy(r => r.Name, StringComparer.Ordinal)
+            .Select(r => new AiUsageGroup(r.Name, (int)r.Calls, r.Input, r.Output, r.CacheRead, r.CacheCreation, (int)r.WithCache))
+            .ToList();
+    }
+
+    private sealed class GroupRow
+    {
+        public string Name { get; set; } = "";
+        public long Calls { get; set; }
+        public long Input { get; set; }
+        public long Output { get; set; }
+        public long CacheRead { get; set; }
+        public long CacheCreation { get; set; }
+        public long WithCache { get; set; }
     }
 
     private sealed class UsageRow
