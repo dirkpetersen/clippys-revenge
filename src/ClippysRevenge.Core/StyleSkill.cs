@@ -904,7 +904,7 @@ public static class StyleTexts
     public static string RelearnEvent(int editedDrafts) =>
         $"writing style: updating after {editedDrafts.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} drafts you edited since the last update";
 
-    public const string EditedEvent ="writing style not updated: you edited it. Use Regenerate in Settings to replace it.";
+    public const string EditedEvent = "writing style not updated: you edited it. Use Regenerate in Settings to replace it.";
     public const string ReplaceQuestion = "You edited your writing style skill. Replace your edits with a new version?";
     public const string ReplaceButton = "Replace";
     public const string KeepButton = "Keep mine";

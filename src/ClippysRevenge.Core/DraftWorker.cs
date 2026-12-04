@@ -76,11 +76,12 @@ public enum DraftPassEnd
     RateLimited, Failed, Yielded, Cancelled,
 }
 
+/// <summary>The last automatic pass, for clippy_health (SPEC 29.4).</summary>
+public sealed record DraftPassSnapshot(DateTimeOffset At, DraftPassResult Result, TimeSpan Duration);
+
 /// <summary>NoReply is needs_reply = false only; LowConfidence counts low_confidence skips.
 /// ModelCalls counts calls made in this pass. Updated = replace outcomes (new draft saved), Moved = removes that moved
 /// the draft, Kept = keep and low-confidence revisits (SPEC 23.6 "Counting").</summary>
-public sealed record DraftPassSnapshot(DateTimeOffset At, DraftPassResult Result, TimeSpan Duration);
-
 public sealed record DraftPassResult(DraftPassEnd End, int Drafted, int NoReply, int LowConfidence, int Skipped,
     int Failed, int ModelCalls, int Updated = 0, int Moved = 0, int Kept = 0);
 

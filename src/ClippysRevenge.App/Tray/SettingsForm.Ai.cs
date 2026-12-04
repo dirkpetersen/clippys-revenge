@@ -60,7 +60,7 @@ internal sealed partial class SettingsForm
     private readonly CheckBox _aiWeekly = new() { Text = "Update weekly" };
     private readonly CheckBox _aiLearnEdits = new() { Text = AiTabTexts.LearnFromEditsText };
     private readonly CheckBox _aiRelearn = new() { Text = AiTabTexts.RelearnFromEditsText };
-    private readonly Button _aiView =new() { Text = "View" };
+    private readonly Button _aiView = new() { Text = "View" };
     private readonly Button _aiRegen = new() { Text = "Regenerate…" };
     private readonly Button _aiOpen = new() { Text = "Open in editor" };
     private readonly Label _aiStyleNote = new() { ForeColor = SystemColors.GrayText };
