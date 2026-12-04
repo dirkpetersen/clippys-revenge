@@ -210,7 +210,8 @@ public sealed class LiveCalendarTests(LiveOutlook fx)
         fx.Result("find-free-times", $"{result.Suggestions.Count} suggestions, unknown=[{string.Join(", ", result.UnknownAttendees)}]");
     }
 
-    private static int TierRank(string adjacent) => adjacent switch { "busy" => 0, "tentative" => 1, _ => 2 };
+    // SPEC 21.2: busy and day_edge are the same rank group (MeetingRanking.Group).
+    private static int TierRank(string adjacent) => adjacent switch { "busy" or "day_edge" => 0, "tentative" => 1, _ => 2 };
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
@@ -269,7 +270,7 @@ public sealed class LiveCalendarTests(LiveOutlook fx)
             Assert.True(o.List is "main" or "outside_hours", "An offer is in an unknown list.");
             Assert.True(!(seenOutside && o.List == "main"), "A main offer follows an outside-hours offer.");
             seenOutside |= o.List == "outside_hours";
-            Assert.True(o.Adjacent is "busy" or "tentative" or "none", "An offer has an unknown adjacency.");
+            Assert.True(o.Adjacent is "busy" or "day_edge" or "tentative" or "none", "An offer has an unknown adjacency.");
             Assert.True(p is not null, "An offer line does not have the SPEC 21.5 format.");
             Assert.True(p.N == o.N, "The number in an offer line differs from its n.");
             var start = DateTimeOffset.ParseExact(o.Start, fmt, inv);
