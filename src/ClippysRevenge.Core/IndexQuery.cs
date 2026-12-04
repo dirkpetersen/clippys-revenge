@@ -21,7 +21,7 @@ public sealed record IndexQueryResult(
 /// <summary>User-facing texts of query_index (SPEC §11.12).</summary>
 public static class IndexQueryTexts
 {
-    public const string SqlRequired = "sql is required: one SELECT over the views mail, mail_fts and mail_attachments.";
+    public const string SqlRequired = "sql is required: one SELECT over the views mail, mail_fts, mail_attachments and the clippy_* views.";
     public const string SqlTooLong = "sql is longer than 20,000 characters. Shorten the query.";
     public const string MultipleStatements = "query_index runs exactly one SELECT statement. Remove everything after the first statement.";
     public const string NoParameters = "query_index takes no parameters; write the values into the SQL.";
@@ -35,11 +35,11 @@ public static class IndexQueryTexts
         var m = (sqliteMessage ?? "").Trim();
         if (m.EndsWith('.')) m = m[..^1].TrimEnd();
         if (m.Length == 0) m = "unknown error";
-        return $"SQL error: {m}. query_index reads the views mail, mail_fts and mail_attachments (see the tool description).";
+        return $"SQL error: {m}. query_index reads the views mail, mail_fts, mail_attachments and the clippy_* views (see the tool description).";
     }
 
     public static string Denied(string what) =>
-        $"query_index only reads the views mail, mail_fts and mail_attachments with one SELECT. Not allowed here: {what}.";
+        $"query_index only reads the views mail, mail_fts, mail_attachments and the clippy_* views with one SELECT. Not allowed here: {what}.";
 
     public static string Unavailable(string mailboxKey) =>
         $"The index for {(mailboxKey.Length == 0 ? "your own mailbox" : mailboxKey)} isn't available right now. Check index_status.";
@@ -52,8 +52,13 @@ public static class IndexQueryTexts
     public const string ExamplePdfsBySender =
         "SELECT m.sender_email, count(*) AS n FROM mail_attachments a JOIN mail m ON m.doc = a.doc WHERE lower(a.filename) LIKE '%.pdf' GROUP BY 1 ORDER BY n DESC LIMIT 20";
 
+    public const string ExampleDecisions =
+        "SELECT substr(decided,1,10) AS day, outcome, count(*) AS n FROM clippy_decisions GROUP BY day, outcome ORDER BY day DESC LIMIT 50";
+    public const string ExampleCalls =
+        "SELECT substr(at,1,10) AS day, count(*) AS calls, sum(input) AS input, sum(cache_read) AS cache_read, sum(output) AS output FROM clippy_calls GROUP BY day ORDER BY day DESC LIMIT 14";
+
     public static readonly IReadOnlyList<string> Examples =
-        [ExampleTopSenders, ExampleMailPerMonth, ExampleFullText, ExamplePdfsBySender];
+        [ExampleTopSenders, ExampleMailPerMonth, ExampleFullText, ExamplePdfsBySender, ExampleDecisions, ExampleCalls];
 
     public const string ToolDescription =
         "Runs one read-only SQLite SELECT over the local email index, for questions the other tools can't answer in one call: joins, custom grouping, full-text search with snippets. For plain counts by sender, domain, recipient, folder or time, email_stats is simpler. Works while Outlook is busy or closed; only synced mail is indexed.\n" +
@@ -61,16 +66,25 @@ public static class IndexQueryTexts
         "mail(id, doc, mailbox, folder, date, unix_time, sender_name, sender_email, to_addrs, cc_addrs, subject, topic, body, unread, has_attachments, attachment_names): one row per email. id is the id get_message takes. doc joins to mail_fts.doc and mail_attachments.doc. mailbox is '' for the user's own mailbox. folder is a path like 'Inbox' or 'Sent Items'. date is local time as text 'yyyy-MM-ddTHH:mm:ss'; unix_time is UTC seconds. to_addrs and cc_addrs are 'Name <email>; ...'. topic is the conversation topic, body is plain text. unread and has_attachments are 0/1 (has_attachments ignores inline images). attachment_names has one file name per line.\n" +
         "mail_fts(mail_fts, rank, doc, subject, body, sender_name, sender_email, to_addrs, cc_addrs, attachment_names): the FTS5 full-text index. Filter with WHERE mail_fts MATCH '...' (FTS5 syntax: words are ANDed, OR, NOT, \"a phrase\", prefix*, column:word) and sort with ORDER BY rank (best first). snippet(mail_fts, n, ...) and highlight(mail_fts, n, ...) take a column number: 0 subject, 1 body, 2 sender_name, 3 sender_email, 4 to_addrs, 5 cc_addrs, 6 attachment_names. bm25(mail_fts) also works. Join to mail on doc.\n" +
         "mail_attachments(doc, position, filename, size, is_inline): one row per attachment. Only file names are indexed, never attachment content.\n" +
+        "Clippy's own AI drafting records, numbers and outcomes only (never draft or email text). Times are local text like mail.date, with UTC seconds in the *_unix columns. clippy_calls, clippy_edits and clippy_zones have rows only in the user's own mailbox.\n" +
+        "clippy_decisions(id, decided, decided_unix, outcome, rule, confidence, model_calls, attempts, draft_id, draft_created): one row per email AI drafting looked at in the last 30 days; id joins to mail.id. outcome is drafted, no_reply, low_confidence, skipped or failed; rule says why it was skipped (self, no_reply, auto_subject, excluded, not_included, not_direct, replied, gone, not_note, list, auto, draft_exists, revisited). draft_id is the saved draft's id (get_message takes it while the draft exists). For one email in plain words, use explain_draft_decision.\n" +
+        "clippy_drafts(draft_id, id, created, created_unix, state, attempts, checked, updated): the drafts Clippy tracks; id is the email it answers. state is open, replaced, removed (moved to Deleted Items), edited, replied, gone or left.\n" +
+        "clippy_revisits(draft_id, decided, decided_unix, outcome, model_calls): each re-check of a tracked draft after a newer message; outcome is keep, replace, remove, low_confidence or failed.\n" +
+        "clippy_calls(at, unix_time, kind, backend, outcome, input, output, cache_read, cache_creation): one row per Claude call in the last 30 days; kind is draft, manual, revisit, rescan or style; backend is api or cli; outcome is ok or failed; token counts are null when unknown.\n" +
+        "clippy_edits(sent_id, sent, sent_unix, similarity, draft_chars, sent_chars, unchanged): how much the user changed Clippy's drafts before sending them (similarity 0 to 1, unchanged = 1 when similarity >= 0.98); sent_id is the sent reply's id.\n" +
+        "clippy_zones(domain, zone_id, source, samples, updated): the time zone Clippy uses per email domain; source is headers (learned) or user (set_domain_time_zone).\n" +
         "Limits: one read-only SELECT (WITH and VALUES also work), no ? parameters, 10 s, at most 1000 rows (max_rows), long text cut at 2,000 characters. Nothing else in the database can be read; PRAGMA, ATTACH and any write are refused. With mailbox=\"all\" each mailbox is queried separately and the rows are concatenated with a leading mailbox column, so counts and other aggregates are per mailbox; use email_stats for counts merged across mailboxes.\n" +
         "Returns {columns, rows (one array per row), row_count, truncated, truncated_reason, truncated_cells, elapsed_ms}.\n" +
         "Examples:\n" +
         "Top senders last year: " + ExampleTopSenders + "\n" +
         "Mail per month: " + ExampleMailPerMonth + "\n" +
         "Full text with snippets: " + ExampleFullText + "\n" +
-        "PDFs by sender: " + ExamplePdfsBySender;
+        "PDFs by sender: " + ExamplePdfsBySender + "\n" +
+        "AI drafting outcomes per day: " + ExampleDecisions + "\n" +
+        "AI tokens and cache reads per day: " + ExampleCalls;
 
     public const string SqlParameterDescription =
-        "One SQLite SELECT over the views mail, mail_fts and mail_attachments (see the tool description). Write values into the SQL; ? parameters are not supported. On large mailboxes add a LIMIT and a date or folder filter.";
+        "One SQLite SELECT over the views mail, mail_fts, mail_attachments and the clippy_* views (see the tool description). Write values into the SQL; ? parameters are not supported. On large mailboxes add a LIMIT and a date or folder filter.";
     public const string MailboxParameterDescription =
         "Empty = the user's own mailbox, an SMTP address = that shared mailbox, 'all' = every enabled mailbox, each queried separately (rows get a leading mailbox column).";
     public const string MaxRowsParameterDescription = "Maximum rows returned, 1 to 1000.";
@@ -85,19 +99,29 @@ public static class IndexQueryAuthorizer
     private static Decision Deny(string what) => new(false, what);
 
     private static readonly HashSet<string> ViewNames = new(StringComparer.OrdinalIgnoreCase)
-        { "mail", "mail_fts", "mail_attachments" };
+        {
+            "mail", "mail_fts", "mail_attachments", "clippy_decisions", "clippy_drafts", "clippy_revisits",
+            "clippy_calls", "clippy_edits", "clippy_zones",
+        };
 
     private static readonly HashSet<string> FtsTables = new(StringComparer.OrdinalIgnoreCase)
         { "emails_fts", "emails_fts_data", "emails_fts_idx", "emails_fts_config", "emails_fts_docsize" };
 
-    private static readonly HashSet<string> ViewEmailColumns = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "", "id", "entry_id", "folder", "event_time", "sender_name", "sender_email", "to_addrs", "cc_addrs",
-        "subject", "conversation_topic", "body", "unread", "has_attachments", "attachment_names",
-    };
+    private static HashSet<string> Cols(string list) =>
+        new(("," + list).Split(',', StringSplitOptions.TrimEntries), StringComparer.OrdinalIgnoreCase);
 
-    private static readonly HashSet<string> ViewAttachmentColumns = new(StringComparer.OrdinalIgnoreCase)
-        { "", "email_id", "position", "filename", "size", "is_inline" };
+    /// <summary>Columns of each real table a view may read (only inside a view context); "" = no column.</summary>
+    private static readonly Dictionary<string, HashSet<string>> ViewBaseColumns = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["emails"] = Cols("id, entry_id, folder, event_time, sender_name, sender_email, to_addrs, cc_addrs, subject, conversation_topic, body, unread, has_attachments, attachment_names"),
+        ["attachments"] = Cols("email_id, position, filename, size, is_inline"),
+        ["ai_decisions"] = Cols("source_entry_id, decided, outcome, rule, confidence, model_calls, attempts, draft_entry_id, draft_created"),
+        ["ai_drafts"] = Cols("draft_entry_id, source_entry_id, created, state, attempts, checked, updated"),
+        ["ai_revisits"] = Cols("draft_entry_id, decided, outcome, model_calls"),
+        ["ai_calls"] = Cols("at, kind, backend, outcome, input, output, cache_read, cache_creation"),
+        ["ai_edits"] = Cols("sent_entry_id, sent, similarity, draft_chars, sent_chars"),
+        ["domain_zones"] = Cols("domain, zone_id, source, samples, updated"),
+    };
 
     private static readonly HashSet<string> DirectEmailColumns = new(StringComparer.OrdinalIgnoreCase)
         { "id", "subject", "body", "sender_name", "sender_email", "to_addrs", "cc_addrs", "attachment_names" };
@@ -160,7 +184,10 @@ public static class IndexQueryAuthorizer
 
     /// <summary>Tables of the Clippy schema, used for the no-column rule when no live table list is passed (unit tests).</summary>
     private static readonly HashSet<string> DefaultRealTables = new(StringComparer.OrdinalIgnoreCase)
-        { "emails", "attachments", "emails_fts", "meta", "sync_state", "ai_decisions" };
+        {
+            "emails", "attachments", "emails_fts", "meta", "sync_state", "ai_decisions", "ai_drafts", "ai_revisits",
+            "ai_calls", "ai_draft_texts", "ai_edits", "domain_zone_obs", "domain_zones",
+        };
 
     /// <summary>Eponymous virtual tables: never in sqlite_master, so the live table list can't name them.</summary>
     private static readonly HashSet<string> EponymousHidden = new(StringComparer.OrdinalIgnoreCase) { "dbstat" };
@@ -176,14 +203,11 @@ public static class IndexQueryAuthorizer
                 || table.Equals("json_tree", StringComparison.OrdinalIgnoreCase)) return Allowed;
             if (FtsTables.Contains(table)) return Allowed;
             var inView = viewName is not null && ViewNames.Contains(viewName);
-            if (table.Equals("emails", StringComparison.OrdinalIgnoreCase))
+            if (ViewBaseColumns.TryGetValue(table, out var allowed))
             {
-                if (inView && ViewEmailColumns.Contains(col)) return Allowed;
-                if (DirectEmailColumns.Contains(col)) return Allowed;
-            }
-            else if (table.Equals("attachments", StringComparison.OrdinalIgnoreCase))
-            {
-                if (inView && ViewAttachmentColumns.Contains(col)) return Allowed;
+                if (inView && allowed.Contains(col)) return Allowed;
+                if (table.Equals("emails", StringComparison.OrdinalIgnoreCase) && DirectEmailColumns.Contains(col))
+                    return Allowed;
             }
         }
         // A read with no column ("" : count(*), a constant-only select list, FROM x with no columns used) shows
@@ -193,8 +217,7 @@ public static class IndexQueryAuthorizer
         // names and subquery aliases (SQLite reports them with no schema). Every other real table is denied.
         if (table is not null && col.Length == 0)
         {
-            var real = table.Equals("emails", StringComparison.OrdinalIgnoreCase)
-                       || table.Equals("attachments", StringComparison.OrdinalIgnoreCase);
+            var real = ViewBaseColumns.ContainsKey(table);
             if (real)
             {
                 if (string.Equals(dbName, "main", StringComparison.OrdinalIgnoreCase)) return Allowed;
@@ -205,9 +228,7 @@ public static class IndexQueryAuthorizer
                      && !table.StartsWith("pragma_", StringComparison.OrdinalIgnoreCase))
                 return Allowed;
         }
-        if (table is not null && col.Length > 0
-            && (table.Equals("emails", StringComparison.OrdinalIgnoreCase)
-                || table.Equals("attachments", StringComparison.OrdinalIgnoreCase)))
+        if (table is not null && col.Length > 0 && ViewBaseColumns.ContainsKey(table))
             return Deny("column " + table.ToLowerInvariant() + "." + col.ToLowerInvariant());
         return Deny("table " + (table ?? "(unknown)"));
     }
@@ -362,7 +383,7 @@ public static class IndexQuery
                     if (Convert.ToInt64(check.ExecuteScalar(), CultureInfo.InvariantCulture) != 3)
                         throw new McpException(IndexQueryTexts.Unavailable(key));
                 }
-                Exec(connection, ViewDdl(key));
+                Exec(connection, ViewDdl(key, names));
                 Exec(connection, "PRAGMA query_only = ON;");
             }
             catch (SqliteException)
@@ -605,10 +626,11 @@ public static class IndexQuery
     }
 
     /// <summary>The CREATE TEMP VIEW script for one mailbox key ("" = own); the key is a doubled-quote SQL literal.</summary>
-    internal static string ViewDdl(string mailboxKey)
+    /// <param name="realTables">Tables of main.sqlite_master (case-insensitive); null = all Clippy tables exist.</param>
+    internal static string ViewDdl(string mailboxKey, IReadOnlySet<string>? realTables = null)
     {
         var mb = (mailboxKey ?? "").Replace("'", "''");
-        return $$"""
+        var baseDdl = $$"""
             CREATE TEMP VIEW mail AS
             SELECT e.entry_id AS id,
                    e.id AS doc,
@@ -649,6 +671,70 @@ public static class IndexQuery
                    COALESCE(a.is_inline, 0) AS is_inline
             FROM main.attachments AS a;
             """;
+        return baseDdl + "\n" + ClippyViewsDdl(realTables);
+    }
+
+    private static string L(string x) => $"strftime('%Y-%m-%dT%H:%M:%S', {x}, 'unixepoch', 'localtime')";
+
+    /// <summary>The clippy_* views (SPEC 29.2). A view over a table the file lacks is created with the same columns and no rows.</summary>
+    private static string ClippyViewsDdl(IReadOnlySet<string>? realTables)
+    {
+        var threshold = EditDiff.UnchangedThreshold.ToString("R", CultureInfo.InvariantCulture);
+        // view, base table, alias, select items as (expression, name).
+        (string View, string Table, string Alias, (string Expr, string Name)[] Items)[] defs =
+        [
+            ("clippy_decisions", "ai_decisions", "d",
+            [
+                ("d.source_entry_id", "id"), (L("d.decided"), "decided"), ("d.decided", "decided_unix"),
+                ("d.outcome", "outcome"), ("d.rule", "rule"), ("d.confidence", "confidence"),
+                ("d.model_calls", "model_calls"), ("d.attempts", "attempts"), ("d.draft_entry_id", "draft_id"),
+                (L("d.draft_created"), "draft_created"),
+            ]),
+            ("clippy_drafts", "ai_drafts", "a",
+            [
+                ("a.draft_entry_id", "draft_id"), ("a.source_entry_id", "id"), (L("a.created"), "created"),
+                ("a.created", "created_unix"), ("a.state", "state"), ("a.attempts", "attempts"),
+                (L("a.checked"), "checked"), (L("a.updated"), "updated"),
+            ]),
+            ("clippy_revisits", "ai_revisits", "r",
+            [
+                ("r.draft_entry_id", "draft_id"), (L("r.decided"), "decided"), ("r.decided", "decided_unix"),
+                ("r.outcome", "outcome"), ("r.model_calls", "model_calls"),
+            ]),
+            ("clippy_calls", "ai_calls", "c",
+            [
+                (L("c.at"), "at"), ("c.at", "unix_time"), ("c.kind", "kind"), ("c.backend", "backend"),
+                ("c.outcome", "outcome"), ("c.input", "input"), ("c.output", "output"),
+                ("c.cache_read", "cache_read"), ("c.cache_creation", "cache_creation"),
+            ]),
+            ("clippy_edits", "ai_edits", "e",
+            [
+                ("e.sent_entry_id", "sent_id"), (L("e.sent"), "sent"), ("e.sent", "sent_unix"),
+                ("e.similarity", "similarity"), ("e.draft_chars", "draft_chars"), ("e.sent_chars", "sent_chars"),
+                ($"CASE WHEN e.similarity >= {threshold} THEN 1 ELSE 0 END", "unchanged"),
+            ]),
+            ("clippy_zones", "domain_zones", "z",
+            [
+                ("z.domain", "domain"), ("z.zone_id", "zone_id"), ("z.source", "source"), ("z.samples", "samples"),
+                (L("z.updated"), "updated"),
+            ]),
+        ];
+        var sb = new System.Text.StringBuilder();
+        foreach (var (view, table, alias, items) in defs)
+        {
+            sb.Append("CREATE TEMP VIEW ").Append(view).Append(" AS\n");
+            if (realTables is null || realTables.Contains(table))
+            {
+                sb.Append("SELECT ").Append(string.Join(", ", items.Select(i => i.Expr + " AS " + i.Name)))
+                  .Append(" FROM main.").Append(table).Append(" AS ").Append(alias).Append(";\n");
+            }
+            else
+            {
+                sb.Append("SELECT ").Append(string.Join(", ", items.Select(i => "NULL AS " + i.Name)))
+                  .Append(" WHERE 0;\n");
+            }
+        }
+        return sb.ToString();
     }
 
     /// <summary>Skips whitespace, ';', "--" line comments and "/* */" comments (an unterminated "/*" runs to the end).
