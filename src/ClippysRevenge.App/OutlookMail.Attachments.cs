@@ -234,6 +234,7 @@ internal sealed partial class OutlookMail
                     for (var i = 1; i <= count; i++)
                     {
                         var a = inner[i];
+                        if (a is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                         try
                         {
                             names.Add(InlineAttachments.FileNameFor(
