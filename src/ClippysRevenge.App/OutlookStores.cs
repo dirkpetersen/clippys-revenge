@@ -51,6 +51,7 @@ internal sealed class OutlookStores
             ReadAccountSmtps(session, accountSmtp);
             foreach (Outlook.Store store in stores)
             {
+                if (store is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                 try
                 {
                     int type;
@@ -259,6 +260,7 @@ internal sealed class OutlookStores
         {
             foreach (Outlook.Folder f in children)
             {
+                if (f is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                 try
                 {
                     if (into.Count >= MaxFolders) return;
@@ -302,6 +304,7 @@ internal sealed class OutlookStores
             accounts = session.Accounts;
             foreach (Outlook.Account account in accounts)
             {
+                if (account is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                 Outlook.Store? delivery = null;
                 try
                 {

@@ -197,6 +197,7 @@ internal sealed class OutlookAiMailbox(OutlookWorker worker, OutlookMail mail, O
                 try
                 {
                     item = selection[i];
+                    if (item is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                     if (item is not Outlook.MailItem m) continue;
                     var id = m.EntryID;
                     string? storeId = null;

@@ -161,6 +161,7 @@ internal static partial class OutlookCalendar
                     for (var i = 1; i <= recips.Count; i++)
                     {
                         var rc = recips[i];
+                        if (rc is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                         try
                         {
                             if (!rc.Resolved) bad.Add(rc.Name);
@@ -237,6 +238,7 @@ internal static partial class OutlookCalendar
             for (var i = 1; i <= cats.Count && !found; i++)
             {
                 var c = cats[i];
+                if (c is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                 try
                 {
                     found = string.Equals(c.Name, DraftInvites.CategoryName, StringComparison.OrdinalIgnoreCase);

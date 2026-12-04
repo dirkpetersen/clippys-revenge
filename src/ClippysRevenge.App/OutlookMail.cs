@@ -68,6 +68,7 @@ internal sealed partial class OutlookMail
                     for (var i = 1; i <= children.Count; i++)
                     {
                         var child = (Outlook.Folder)children[i];
+                        if (child is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                         if (match is null && string.Equals(child.Name, segment, StringComparison.OrdinalIgnoreCase))
                             match = child;
                         else
@@ -440,6 +441,7 @@ internal sealed partial class OutlookMail
             {
                 if (to.Count >= MailAddresses.MaxRecipientsPerField && cc.Count >= MailAddresses.MaxRecipientsPerField) break;
                 var r = recipients[i];
+                if (r is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                 try
                 {
                     var type = r.Type;
@@ -640,6 +642,7 @@ internal sealed partial class OutlookMail
             for (var i = 1; i <= count; i++)
             {
                 var a = atts[i];
+                if (a is null) continue;   // Outlook can yield null while busy (SPEC 29.5)
                 try
                 {
                     var position = a.Index;
