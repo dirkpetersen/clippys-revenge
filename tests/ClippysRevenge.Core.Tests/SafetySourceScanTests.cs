@@ -1222,6 +1222,42 @@ public class SafetySourceScanTests
         Assert.DoesNotMatch(@"\bworker\.|\bstores\.|\bRunAsync\b|\bEnsureResolvedAsync\b|\bOutlookMail\b", f.Code);
     }
 
+    [Fact]
+    public void HealthTools_ReadOnly_CoreTexts_NoCom()
+    {
+        var f = Scan.Value.Files.Single(x => x.Rel.EndsWith("McpTools.Health.cs", StringComparison.Ordinal));
+        foreach (var s in new[]
+        {
+            "Name = \"explain_draft_decision\", ReadOnly = true, Idempotent = true",
+            "Name = \"clippy_health\", ReadOnly = true, Idempotent = true",
+            "[Description(DraftExplainTexts.ToolDescription)]",
+            "[Description(ClippyHealthTexts.ToolDescription)]",
+        })
+        {
+            Assert.Contains(s, f.WithStrings);
+        }
+        Assert.DoesNotMatch(@"\bworker\.|\bstores\.|\bRunAsync\b|\bEnsureResolvedAsync\b|\bOutlookMail\b|\bSend\(|\bMove\(", f.Code);
+    }
+
+    [Fact]
+    public void HealthTools_LogNoArguments()
+    {
+        var f = Scan.Value.Files.Single(x => x.Rel.EndsWith("McpTools.Health.cs", StringComparison.Ordinal));
+        Assert.Empty(LogArgumentHits(f.Code, f.Rel));
+        Assert.Contains("log.LogDebug(\"explain_draft_decision: status {Status}, {Drafts} drafts, {Ms} ms\"", f.WithStrings);
+        Assert.Contains("log.LogDebug(\"clippy_health: {Ms} ms\"", f.WithStrings);
+    }
+
+    [Fact]
+    public void RecentLog_Wired()
+    {
+        var f = Scan.Value.Files.Single(x => x.Rel == ProgramFile);
+        Assert.Contains("new RecentLogProvider(", f.Code);
+        Assert.True(Regex.Matches(f.Code, Regex.Escape(".AddProvider(recentLog)")).Count >= 2);
+        Assert.Contains("Secrets = logSecrets", f.Code);
+        Assert.Contains("new RecentLogProvider(logSecrets", f.Code);
+    }
+
     // ---- Attachment links (M17.3, SPEC 24.6) ----
 
     private static bool IsLinkFile(string rel)
