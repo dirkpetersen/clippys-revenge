@@ -132,14 +132,14 @@ public class DraftPromptRelatedTests
     {
         var s = DraftPrompt.SystemPrompt("Ann", "a@x.org", false, "S", related: true);
         Assert.Contains("\n\n" + DraftPrompt.RelatedNote.Replace("{name}", "Ann"), s);
-        Assert.EndsWith("\n\n<writing_style>\nS\n</writing_style>", s);
+        Assert.EndsWith("\n\n" + DraftPrompt.RelatedNote.Replace("{name}", "Ann"), s);
         Assert.DoesNotContain("{name}", s);
         var r = DraftPrompt.RevisitSystemPrompt("Ann", "a@x.org", "S", related: true);
         Assert.Contains("\n\n" + DraftPrompt.RelatedNote.Replace("{name}", "Ann"), r);
     }
 
     [Fact]
-    public void Note_order_is_meeting_related_manual_facts_style()
+    public void Note_order_is_meeting_facts_style_related_manual()
     {
         var s = DraftPrompt.SystemPrompt("Ann", "a@x.org", true, "S", true, "FACT", true);
         var meeting = s.IndexOf("Meeting times:", StringComparison.Ordinal);
@@ -147,11 +147,11 @@ public class DraftPromptRelatedTests
         var manual = s.IndexOf(DraftPrompt.ManualNote.Replace("{name}", "Ann"), StringComparison.Ordinal);
         var about = s.IndexOf("\n<about_me>\n", StringComparison.Ordinal);
         var style = s.IndexOf("\n\n<writing_style>\n", StringComparison.Ordinal);
-        Assert.True(0 < meeting && meeting < related && related < manual && manual < about && about < style);
+        Assert.True(0 < meeting && meeting < about && about < style && style < related && related < manual);
 
         var r = DraftPrompt.RevisitSystemPrompt("Ann", "a@x.org", "S", true, "FACT", true);
         Assert.DoesNotContain(DraftPrompt.ManualNote.Replace("{name}", "Ann"), r);
-        Assert.True(r.IndexOf("Meeting times:", StringComparison.Ordinal) < r.IndexOf(DraftPrompt.RelatedNote.Replace("{name}", "Ann"), StringComparison.Ordinal));
+        Assert.True(r.IndexOf("<writing_style>", StringComparison.Ordinal) < r.IndexOf(DraftPrompt.RelatedNote.Replace("{name}", "Ann"), StringComparison.Ordinal));
     }
 
     // 38

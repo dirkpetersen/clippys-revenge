@@ -67,6 +67,8 @@ public class DraftWorkerRevisitTests
         var req = Assert.Single(h.Model.Requests);
         Assert.Equal(DraftModel.RevisitSchema, req.JsonSchema);
         Assert.Equal(8000, req.MaxOutputTokens);
+        Assert.True(req.CachePrefixChars > 0);
+        Assert.EndsWith("</writing_style>", req.SystemPrompt[..req.CachePrefixChars]);
         Assert.Equal(DraftPrompt.RevisitSystemPrompt("Dirk Example", "me@example.org", "STYLE", false), req.SystemPrompt);
         Assert.Contains("<current_draft created=\"", req.UserPrompt);
         Assert.Contains("OLD-DRAFT-TEXT", req.UserPrompt);

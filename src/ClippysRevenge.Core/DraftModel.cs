@@ -27,7 +27,7 @@ public enum ModelCallKind { Draft, Manual, Revisit, Rescan, Style }
 
 public sealed record ModelRequest(string SystemPrompt, string UserPrompt, string JsonSchema,
     string Model, string Effort, TimeSpan Timeout, int MaxOutputTokens,
-    ModelCallKind Kind = ModelCallKind.Draft);
+    ModelCallKind Kind = ModelCallKind.Draft, int CachePrefixChars = 0);
 
 public enum ModelFailure { NotInstalled, Timeout, Cancelled, BadInput, BadOutput, NoStructuredOutput, ProcessExit, Http }
 

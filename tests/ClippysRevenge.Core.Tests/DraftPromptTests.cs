@@ -34,11 +34,11 @@ public class DraftPromptTests
     }
 
     [Fact]
-    public void System_prompt_manual_note_comes_before_style()
+    public void System_prompt_manual_note_comes_after_style()
     {
         var s = DraftPrompt.SystemPrompt("Dirk Example", "me@example.org", true, "x");
         var note = s.IndexOf("\n\nDirk Example asked for a reply to this email, so it needs one: set needs_reply to true", StringComparison.Ordinal);
-        Assert.True(note > 0 && note < s.IndexOf("\n\n<writing_style>\n", StringComparison.Ordinal));
+        Assert.True(note > s.IndexOf("\n\n<writing_style>\n", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class DraftPromptTests
         var meeting = s.IndexOf("\n\nMeeting times:\n", StringComparison.Ordinal);
         var manual = s.IndexOf("\n\nDirk Example asked for a reply", StringComparison.Ordinal);
         var style = s.IndexOf("\n\n<writing_style>\n", StringComparison.Ordinal);
-        Assert.True(meeting > 0 && meeting < manual && manual < style);
+        Assert.True(meeting > 0 && meeting < style && style < manual);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public class DraftPromptTests
         var manual = s.IndexOf("asked for a reply to this email", StringComparison.Ordinal);
         var about = s.IndexOf("<about_me>\n", StringComparison.Ordinal);
         var style = s.IndexOf("\n\n<writing_style>\n", StringComparison.Ordinal);
-        Assert.True(meeting > 0 && meeting < manual && manual < about && about < style);
+        Assert.True(meeting > 0 && meeting < about && about < style && style < manual);
         var r = DraftPrompt.RevisitSystemPrompt("Ann", "a@x.org", "STYLE", true, "F");
         Assert.True(r.IndexOf("Meeting times:", StringComparison.Ordinal) < r.IndexOf("<about_me>\n", StringComparison.Ordinal));
         Assert.True(r.IndexOf("<about_me>\n", StringComparison.Ordinal) < r.IndexOf("\n\n<writing_style>\n", StringComparison.Ordinal));

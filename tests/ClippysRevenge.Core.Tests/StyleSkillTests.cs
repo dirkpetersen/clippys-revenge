@@ -131,6 +131,7 @@ public class StyleSkillTests : IDisposable
 
         var req = Assert.Single(_model.Requests);
         Assert.Equal(StylePrompt.System, req.SystemPrompt);
+        Assert.Equal(0, req.CachePrefixChars);
         Assert.Equal(DraftModel.StyleSchema, req.JsonSchema);
         Assert.Equal(TimeSpan.FromSeconds(600), req.Timeout);
         Assert.Equal(16_000, req.MaxOutputTokens);

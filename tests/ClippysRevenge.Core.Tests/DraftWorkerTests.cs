@@ -67,6 +67,8 @@ public class DraftWorkerTests
         await Pass(h);
         var req = Assert.Single(h.Model.Requests);
         Assert.Equal(DraftModel.ReplySchema, req.JsonSchema);
+        Assert.True(req.CachePrefixChars > 0);
+        Assert.EndsWith("</writing_style>", req.SystemPrompt[..req.CachePrefixChars]);
         Assert.Equal(h.Ai.Model, req.Model);
         Assert.Equal(h.Ai.Effort, req.Effort);
         Assert.Equal(TimeSpan.FromSeconds(180), req.Timeout);

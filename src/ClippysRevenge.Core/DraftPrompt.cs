@@ -55,6 +55,12 @@ public sealed record DraftPromptInput(DateTimeOffset Now, TimeZoneInfo Zone, str
 /// <param name="DraftCreated">ai_drafts.created of the old draft.</param>
 public sealed record RevisitPromptInput(DraftPromptInput Prompt, string? CurrentDraftBody, DateTimeOffset DraftCreated);
 
+/// <summary>The system prompt in two parts: Stable (identical across emails, cacheable) and Tail (per-email notes).</summary>
+public sealed record SystemPromptParts(string Stable, string Tail)
+{
+    public string Full => Stable + Tail;
+}
+
 /// <summary>The prompts of AI drafting (SPEC 19.7). Pure text building; mail text is escaped so it can't close a block.</summary>
 public static class DraftPrompt
 {
@@ -157,8 +163,16 @@ public static class DraftPrompt
         bool meetingTimes = false, string? facts = null, bool related = false, bool reason = false,
         bool attachments = false)
     {
-        return BuildSystem(SystemTemplate, userName, userSmtp, manual, styleGuide, meetingTimes, facts, related, reason, attachments);
+        return SystemParts(userName, userSmtp, manual, styleGuide, meetingTimes, facts, related, reason, attachments).Full;
     }
+
+    /// <summary>SystemPrompt split at the end of the constant part (SPEC 29.7): Stable = template, meeting and reason notes,
+    /// facts, writing style; Tail = related, attachments and manual notes.</summary>
+    /// <exception cref="ArgumentNullException">styleGuide is null.</exception>
+    public static SystemPromptParts SystemParts(string? userName, string? userSmtp, bool manual, string styleGuide,
+        bool meetingTimes = false, string? facts = null, bool related = false, bool reason = false,
+        bool attachments = false) =>
+        BuildSystem(SystemTemplate, userName, userSmtp, manual, styleGuide, meetingTimes, facts, related, reason, attachments);
 
     /// <summary>True when input.Attachments has at least one non-null item (the user prompt then has an attachments block).</summary>
     /// <exception cref="ArgumentNullException">input is null.</exception>
@@ -182,9 +196,16 @@ public static class DraftPrompt
     public static string RevisitSystemPrompt(string? userName, string? userSmtp, string styleGuide,
         bool meetingTimes = false, string? facts = null, bool related = false, bool reason = false,
         bool attachments = false) =>
+        RevisitSystemParts(userName, userSmtp, styleGuide, meetingTimes, facts, related, reason, attachments).Full;
+
+    /// <summary>RevisitSystemPrompt split at the end of the constant part (SPEC 29.7).</summary>
+    /// <exception cref="ArgumentNullException">styleGuide is null.</exception>
+    public static SystemPromptParts RevisitSystemParts(string? userName, string? userSmtp, string styleGuide,
+        bool meetingTimes = false, string? facts = null, bool related = false, bool reason = false,
+        bool attachments = false) =>
         BuildSystem(RevisitTemplate, userName, userSmtp, false, styleGuide, meetingTimes, facts, related, reason, attachments);
 
-    private static string BuildSystem(string template, string? userName, string? userSmtp, bool manual, string styleGuide,
+    private static SystemPromptParts BuildSystem(string template, string? userName, string? userSmtp, bool manual, string styleGuide,
         bool meetingTimes, string? facts, bool related, bool reason, bool attachments)
     {
         ArgumentNullException.ThrowIfNull(styleGuide);
@@ -199,14 +220,15 @@ public static class DraftPrompt
         var sb = new StringBuilder(template.Replace("{name}", name).Replace("{smtp}", smtp));
         if (meetingTimes) sb.Append("\n\n").Append(MeetingNote.Replace("{name}", name));
         if (reason) sb.Append("\n\n").Append(ReasonNote.Replace("{name}", name));
-        if (related) sb.Append("\n\n").Append(RelatedNote.Replace("{name}", name));
-        if (attachments) sb.Append("\n\n").Append(AttachmentsNote);
-        if (manual) sb.Append("\n\n").Append(ManualNote.Replace("{name}", name));
         var about = CleanFacts(facts);
         if (about.Length > 0)
             sb.Append("\n\n").Append(FactsIntro.Replace("{name}", name)).Append("\n\n<about_me>\n").Append(about).Append("\n</about_me>");
         sb.Append("\n\n<writing_style>\n").Append(style).Append("\n</writing_style>");
-        return sb.ToString();
+        var tail = new StringBuilder();
+        if (related) tail.Append("\n\n").Append(RelatedNote.Replace("{name}", name));
+        if (attachments) tail.Append("\n\n").Append(AttachmentsNote);
+        if (manual) tail.Append("\n\n").Append(ManualNote.Replace("{name}", name));
+        return new SystemPromptParts(sb.ToString(), tail.ToString());
     }
 
     /// <summary>Line endings "\n", control characters other than \n and \t removed, trimmed, close-tag guard. Null gives "".</summary>
