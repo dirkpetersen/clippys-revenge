@@ -52,9 +52,9 @@ public class DraftPromptReasonTests
         var order = new[]
         {
             p.IndexOf("Meeting times:", StringComparison.Ordinal), p.IndexOf(Note(), StringComparison.Ordinal),
+            p.IndexOf("<about_me>\n", StringComparison.Ordinal), p.IndexOf("\n<writing_style>\n", StringComparison.Ordinal),
             p.IndexOf(DraftPrompt.RelatedNote.Replace("{name}", "Ann"), StringComparison.Ordinal),
             p.IndexOf(DraftPrompt.ManualNote.Replace("{name}", "Ann"), StringComparison.Ordinal),
-            p.IndexOf("<about_me>\n", StringComparison.Ordinal), p.IndexOf("\n<writing_style>\n", StringComparison.Ordinal),
         };
         Assert.All(order, i => Assert.True(i >= 0));
         Assert.Equal(order.OrderBy(i => i), order);
@@ -63,8 +63,8 @@ public class DraftPromptReasonTests
         var ro = new[]
         {
             r.IndexOf("Meeting times:", StringComparison.Ordinal), r.IndexOf(Note(), StringComparison.Ordinal),
-            r.IndexOf(DraftPrompt.RelatedNote.Replace("{name}", "Ann"), StringComparison.Ordinal),
             r.IndexOf("<about_me>\n", StringComparison.Ordinal), r.IndexOf("\n<writing_style>\n", StringComparison.Ordinal),
+            r.IndexOf(DraftPrompt.RelatedNote.Replace("{name}", "Ann"), StringComparison.Ordinal),
         };
         Assert.All(ro, i => Assert.True(i >= 0));
         Assert.Equal(ro.OrderBy(i => i), ro);

@@ -978,12 +978,14 @@ public sealed partial class DraftWorker : BackgroundService
             new AttachmentAnchor(entryId, topic, eventTime, email.Subject, email.Body, anchorSenderName, email.SenderEmail,
                 anchorAttachments), input.SignatureText, identity, userSmtp, priority, null, ct).ConfigureAwait(false);
         input = input with { Attachments = set.Items.Count > 0 ? set.Items : null };
+        var parts = DraftPrompt.SystemParts(identity.DisplayName, userSmtp, manual, _s.Style.ReadForPrompt(), ai.MeetingTimes,
+            _s.Facts?.ReadForPrompt() ?? "", DraftPrompt.HasRelated(input), ai.ReasonLine,
+            attachments: DraftPrompt.HasAttachments(input));
         var request = new ModelRequest(
-            DraftPrompt.SystemPrompt(identity.DisplayName, userSmtp, manual, _s.Style.ReadForPrompt(), ai.MeetingTimes,
-                _s.Facts?.ReadForPrompt() ?? "", DraftPrompt.HasRelated(input), ai.ReasonLine,
-                attachments: DraftPrompt.HasAttachments(input)),
+            parts.Full,
             DraftPrompt.UserPrompt(input), DraftModel.ReplySchema, ai.Model, ai.Effort,
-            TimeSpan.FromSeconds(ai.TimeoutSeconds), DraftModel.DraftMaxOutputTokens);
+            TimeSpan.FromSeconds(ai.TimeoutSeconds), DraftModel.DraftMaxOutputTokens,
+            CachePrefixChars: parts.Stable.Length);
         return new DraftPromptBuild(request, set);
     }
 

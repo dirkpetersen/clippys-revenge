@@ -275,7 +275,18 @@ public sealed class AnthropicApiModel : IDraftModel, IDisposable
                 Format = new Sdk.JsonOutputFormat { Schema = schema },
             },
         };
-        if (!string.IsNullOrWhiteSpace(request.SystemPrompt)) p = p with { System = request.SystemPrompt };
+        var sys = request.SystemPrompt;
+        var n = request.CachePrefixChars;
+        if (n > 0 && n <= sys.Length)
+        {
+            var blocks = new List<Sdk.TextBlockParam>
+            {
+                new() { Text = sys[..n], CacheControl = new Sdk.CacheControlEphemeral() },
+            };
+            if (n < sys.Length) blocks.Add(new() { Text = sys[n..] });
+            p = p with { System = blocks };
+        }
+        else if (!string.IsNullOrWhiteSpace(sys)) p = p with { System = sys };
 
         var capture = new RetryAfterCapture();
         using var client = NewClient(key, capture, request.Timeout);

@@ -170,13 +170,14 @@ public sealed partial class DraftWorker
             return DraftPassEnd.Cancelled;
         }
         input = input with { Attachments = attachments.Items.Count > 0 ? attachments.Items : null };
+        var parts = DraftPrompt.RevisitSystemParts(s.Identity.DisplayName, s.UserSmtp, _s.Style.ReadForPrompt(), ai.MeetingTimes,
+            _s.Facts?.ReadForPrompt() ?? "", DraftPrompt.HasRelated(input), ai.ReasonLine,
+            attachments: DraftPrompt.HasAttachments(input));
         var request = new ModelRequest(
-            DraftPrompt.RevisitSystemPrompt(s.Identity.DisplayName, s.UserSmtp, _s.Style.ReadForPrompt(), ai.MeetingTimes,
-                _s.Facts?.ReadForPrompt() ?? "", DraftPrompt.HasRelated(input), ai.ReasonLine,
-                attachments: DraftPrompt.HasAttachments(input)),
+            parts.Full,
             DraftPrompt.RevisitUserPrompt(new RevisitPromptInput(input, info!.PlainBody, t.Draft.Created)),
             DraftModel.RevisitSchema, ai.Model, ai.Effort, TimeSpan.FromSeconds(ai.TimeoutSeconds),
-            DraftModel.DraftMaxOutputTokens);
+            DraftModel.DraftMaxOutputTokens, CachePrefixChars: parts.Stable.Length);
         var result = await _s.Model.RunAsync(request with { Kind = ModelCallKind.Revisit }, callCt).ConfigureAwait(false);
         p.Usage = p.Usage.AddCall(result);
         if (!p.Rescan)

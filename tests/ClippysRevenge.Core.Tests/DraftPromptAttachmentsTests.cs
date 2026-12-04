@@ -73,8 +73,8 @@ public class DraftPromptAttachmentsTests
         int I(string s) => p.IndexOf(s, StringComparison.Ordinal);
         var order = new[]
         {
-            I("Meeting times:"), I("note_for_user:"), I("<related_mail> in the user message"), I("Attachments:\n"),
-            I("asked for a reply to this email"), I("<about_me>\n"), I("<writing_style>\n"),
+            I("Meeting times:"), I("note_for_user:"), I("<about_me>\n"), I("<writing_style>\n"),
+            I("<related_mail> in the user message"), I("Attachments:\n"), I("asked for a reply to this email"),
         };
         Assert.All(order, i => Assert.True(i >= 0));
         Assert.Equal(order.OrderBy(i => i).ToArray(), order);
@@ -83,8 +83,8 @@ public class DraftPromptAttachmentsTests
         int R(string s) => r.IndexOf(s, StringComparison.Ordinal);
         var ro = new[]
         {
-            R("Meeting times:"), R("note_for_user:"), R("<related_mail> in the user message"), R("Attachments:\n"),
-            R("<about_me>\n"), R("<writing_style>\n"),
+            R("Meeting times:"), R("note_for_user:"), R("<about_me>\n"), R("<writing_style>\n"),
+            R("<related_mail> in the user message"), R("Attachments:\n"),
         };
         Assert.All(ro, i => Assert.True(i >= 0));
         Assert.Equal(ro.OrderBy(i => i).ToArray(), ro);

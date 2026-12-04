@@ -39,7 +39,10 @@ public class DraftWorkerManualTests
         Assert.Equal("ai", plan.Marker);
         Assert.Equal(WorkPriority.Interactive, plan.Priority);
         Assert.Equal("E1", plan.Id);
-        Assert.Contains("asked for a reply to this email", Assert.Single(h.Model.Requests).SystemPrompt);
+        var mreq = Assert.Single(h.Model.Requests);
+        Assert.Contains("asked for a reply to this email", mreq.SystemPrompt);
+        Assert.True(mreq.CachePrefixChars > 0);
+        Assert.EndsWith("</writing_style>", mreq.SystemPrompt[..mreq.CachePrefixChars]);
         var d = h.Decision("E1")!;
         Assert.Equal((AiOutcome.Drafted, 1), (d.Outcome, d.ModelCalls));
         Assert.Empty(h.Mailbox.FactCalls);
@@ -209,14 +212,14 @@ public class DraftWorkerManualTests
     }
 
 [Fact]
-    public async Task Facts_block_comes_after_the_manual_note()
+    public async Task Facts_block_comes_before_the_manual_note()
     {
         using var h = Make();
         h.Facts.Text = "FACTS-MARKER-42 x";
         h.Model.Enqueue(OkReply(0.9));
         await h.Worker.DraftSelectedAsync(Ct);
         var p = Assert.Single(h.Model.Requests).SystemPrompt;
-        Assert.True(p.IndexOf("asked for a reply to this email", StringComparison.Ordinal) < p.IndexOf("<about_me>\nFACTS-MARKER-42 x\n</about_me>", StringComparison.Ordinal));
+        Assert.True(p.IndexOf("<about_me>\nFACTS-MARKER-42 x\n</about_me>", StringComparison.Ordinal) < p.IndexOf("asked for a reply to this email", StringComparison.Ordinal));
         Assert.DoesNotContain(h.AllText(), t => t.Contains("FACTS-MARKER-42", StringComparison.Ordinal));
     }
 }
