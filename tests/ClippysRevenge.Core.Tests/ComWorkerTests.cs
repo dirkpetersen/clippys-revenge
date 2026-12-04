@@ -516,4 +516,23 @@ public class ComWorkerTests
         await w2.RunAsync(_ => 2, WorkPriority.Interactive, Ct);
         Assert.DoesNotContain(log2.Lines, l => l.Contains("COM call"));
     }
+
+    [Fact]
+    public async Task CallStats_CountsSlowCallsWithoutLogger()
+    {
+        var attacher = new FakeAttacher { Running = true };
+        using var hub = new ActivityHub();
+        using var w = new ComWorker<FakeApp>(attacher, hub, new ComWorkerOptions
+        {
+            SlowCallThreshold = TimeSpan.FromMilliseconds(50),
+            ProbeInterval = TimeSpan.FromHours(1),
+            InitialBackoff = TimeSpan.FromMilliseconds(10),
+        });
+        w.Start();
+        await w.RunAsync(_ => { Thread.Sleep(150); return 1; }, WorkPriority.Interactive, Ct);
+        Assert.Equal(1, w.CallStats.Last24Hours().Slow);
+        await w.RunAsync(_ => { Thread.Sleep(10); return 2; }, WorkPriority.Interactive, Ct);
+        Assert.Equal(1, w.CallStats.Last24Hours().Slow);
+        Assert.Equal(0, w.CallStats.Last24Hours().NotResponding);
+    }
 }

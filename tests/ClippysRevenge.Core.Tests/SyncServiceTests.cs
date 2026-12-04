@@ -693,4 +693,45 @@ public class SyncServiceTests : IDisposable
         Assert.True(svc.OwnSentBackfillComplete);
         Assert.Equal(0, count);
     }
+
+    [Fact]
+    public async Task Health_TracksErrorClearsOnSuccessAndNotMounted()
+    {
+        AddMails(2);
+        AddShared(A);
+        AddMails(2, A);
+        _src.ThrowOn("ListChangedAsync", 2, new InvalidOperationException("boom"));
+        var svc = await Start();
+        await WaitCycle();
+        var h = svc.Health();
+        Assert.Equal(T0, h.LastCycleEnd);
+        Assert.False(h.LastCycleAborted);
+        Assert.False(h.Paused);
+        var a = Assert.Single(h.Mailboxes, m => m.Mailbox == A);
+        Assert.Equal("InvalidOperationException", a.LastErrorType);
+        Assert.Equal(T0, a.LastError);
+        Assert.Null(Assert.Single(h.Mailboxes, m => m.Mailbox == "").LastErrorType);
+
+        svc.SyncNow();
+        await WaitCycle();
+        a = Assert.Single(svc.Health().Mailboxes, m => m.Mailbox == A);
+        Assert.Null(a.LastErrorType);
+        Assert.Null(a.LastError);
+        Assert.False(a.NotMounted);
+
+        _src.Box(A).Mounted = false;
+        svc.SyncNow();
+        await WaitCycle();
+        Assert.True(Assert.Single(svc.Health().Mailboxes, m => m.Mailbox == A).NotMounted);
+    }
+
+    [Fact]
+    public async Task Health_BeforeFirstCycleIsEmpty()
+    {
+        var svc = Make();
+        var h = svc.Health();
+        Assert.Null(h.LastCycleEnd);
+        Assert.Empty(h.Mailboxes);
+        await Task.CompletedTask;
+    }
 }

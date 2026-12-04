@@ -907,4 +907,30 @@ private const string FactsMarker = "FACTS-MARKER-42 Zoom https://zoom.example/j/
         Assert.DoesNotContain("<about_me", req.SystemPrompt);
         Assert.Equal(DraftPrompt.SystemPrompt("Dirk Example", "me@example.org", false, "STYLE", h.Ai.MeetingTimes), req.SystemPrompt);
     }
+
+    [Fact]
+    public async Task LastPass_records_every_automatic_pass_but_not_rescans()
+    {
+        using var h = new DraftHarness();
+        Assert.Null(h.Worker.LastPass);
+        h.Ai.Enabled = false;
+        await Pass(h);
+        var first = h.Worker.LastPass;
+        Assert.NotNull(first);
+        Assert.Equal(DraftPassEnd.Disabled, first.Result.End);
+        Assert.Equal(DraftHarness.Now, first.At);
+
+        h.Ai.Enabled = true;
+        h.Seed("C1");
+        h.Model.Enqueue(OkReply(0.9));
+        await Pass(h);
+        var second = h.Worker.LastPass;
+        Assert.NotNull(second);
+        Assert.Equal(DraftPassEnd.Completed, second.Result.End);
+        Assert.Equal(1, second.Result.Drafted);
+        Assert.True(second.Duration >= TimeSpan.Zero);
+
+        await h.Worker.RescanAsync(Ct);
+        Assert.Same(second, h.Worker.LastPass);
+    }
 }
