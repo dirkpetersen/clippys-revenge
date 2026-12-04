@@ -3,6 +3,48 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
+## v0.1.5 - 2026-12-04
+
+Claude Code can now see what Clippy itself did, two log problems are fixed, and AI drafts
+cost and lag less. Clippy has sixteen tools. Nothing is sent, no email is deleted or
+moved, and the new tools are read-only: they never return mail, draft or Claude text.
+
+- **Clippy's own records in `query_index`.** Six new views, `clippy_decisions`,
+  `clippy_drafts`, `clippy_revisits`, `clippy_calls`, `clippy_edits` and `clippy_zones`,
+  hold what AI drafting did: outcomes, rules, states, Claude calls and tokens (including
+  prompt-cache numbers), how much you edited drafts, and learned time zones. Numbers and
+  outcomes only. Example: which mail was skipped this week, and why.
+- **New tool `explain_draft_decision`.** Give it an email id and it says in plain words
+  what AI drafting did with it and why: drafted (and what happened to the draft), no
+  reply needed, low confidence, skipped by a rule, failed, or not looked at yet (AI drafts
+  off, mailbox off, not in the Inbox, too old, would be skipped).
+- **New tool `clippy_health`.** Version and uptime, the Outlook connection, the last sync
+  per mailbox and folder, whether AI drafts are on and the last pass, Claude usage today
+  and over 7 days, and recent warnings and errors. It is also the first thing to ask for
+  when something seems wrong: see [Troubleshooting](troubleshooting.md).
+- **Prompt caching.** With an API key, the constant part of a draft request (instructions,
+  facts, writing style) is cached for 5 minutes, so later calls in the same pass or
+  rescan read it at a fraction of the price. Claude Code calls are unchanged. See
+  [Prompt caching](ai-drafts.md#prompt-caching).
+- **Your edits reach your style sooner.** A new setting, **Also update after I've edited
+  10 drafts** (on by default, under **Update weekly**), refreshes your writing style once
+  you have edited and sent 10 of Clippy's drafts since the last update, at most once every
+  7 days. See [Re-learning after 10 edited drafts](ai-drafts.md#re-learning-after-10-edited-drafts).
+- **Fix: sync when Outlook hands back a null store.** While busy, Outlook can return an
+  empty store in a list of stores. That made a sync cycle and Clippy's read of your
+  address fail with a `NullReferenceException`. Clippy now skips such entries and goes on,
+  in every place that walks an Outlook list.
+- **Quieter log for refused tool calls.** When Clippy refuses a tool call on purpose (for
+  example `get_attachment` for a path that isn't allowed), the log no longer shows an Error
+  line for it. It shows one Information line, `Tool <name> refused the call.`, and Claude
+  gets the same message as before.
+- **Privacy of the new log buffer.** For `clippy_health`, Clippy keeps its newest 500
+  warnings and errors in memory only, cleaned of addresses, links, paths and keys, with
+  exception type names but never exception messages. See
+  [Security](security.md#clippys-own-records).
+
+See [Tools](tools.md#clippy-itself) and [AI drafts](ai-drafts.md#re-learning-after-10-edited-drafts).
+
 ## v0.1.4 - 2026-11-28
 
 Clippy now reaches Claude through an API key first, and helps you set it up. Nothing is

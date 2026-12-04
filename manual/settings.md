@@ -116,6 +116,7 @@ change to **Use**, the path or the model is pending, the tab says
 | **Writing style** | | | Status line: `Generated <date> from <n> sent emails`, `Edited by you` or `Not generated yet` |
 | **Update weekly** | `AutoRegenerateStyle` | On | Refreshes your writing-style skill about once a week |
 | **Learn from how I edit Clippy's drafts** | `LearnFromEdits` | On | Next to **Update weekly**. Clippy keeps a redacted copy of each AI draft it saves and compares it with the reply you send. The next writing-style update sends up to 20 of your edited replies (at least 3 are needed; addresses, links and phone numbers removed) to Claude, to add an "Edits I usually make to drafts" section to your style. Off: nothing new is recorded or matched and no edits are sent; what is already stored ages out or goes with **Rebuild index…** (it is not deleted at once). See [Learning from how you edit drafts](ai-drafts.md#learning-from-how-you-edit-drafts) |
+| **Also update after I've edited 10 drafts** | `RelearnFromEdits` | On | On its own row under **Update weekly**. Also refreshes your writing style once you have edited and sent 10 of Clippy's drafts since the last update, still at most once every 7 days. Greyed out unless **Update weekly** and **Learn from how I edit Clippy's drafts** are on. See [Re-learning after 10 edited drafts](ai-drafts.md#re-learning-after-10-edited-drafts) |
 | **View** | | | Shows the style text read-only, in a window titled `Writing style skill` |
 | **Regenerate…** | | | Builds the style skill now (asks for consent first if you haven't given it). If you edited it, Clippy asks `You edited your writing style skill. Replace your edits with a new version?` with **Replace** and **Keep mine** (the default). The result shows below, for example `Writing style updated from 180 sent emails.` |
 | **Open in editor** | | | Opens your `SKILL.md` in the app Windows uses for `.md` files. With no such app, Clippy opens the folder instead. With no skill yet: `There is no writing style skill yet. Press Regenerate to create one.` |
@@ -124,7 +125,7 @@ change to **Use**, the path or the model is pending, the tab says
 
 If the email index couldn't be opened, the tab says `AI drafts need the email index,
 which couldn't be opened. Check the tray icon for the reason.` and the writing-style
-controls (**Update weekly**, **Learn from how I edit Clippy's drafts**, **View**,
+controls (**Update weekly**, **Also update after I've edited 10 drafts**, **Learn from how I edit Clippy's drafts**, **View**,
 **Regenerate…** and **Open in editor**) are greyed out.
 
 The writing-style skill is built from your **Sent Items** in the index. Clippy builds the

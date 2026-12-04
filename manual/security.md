@@ -344,16 +344,19 @@ What Clippy does and doesn't do with your edited drafts
 
 [`email_stats`](tools.md#email_stats) and [`query_index`](tools.md#query_index) let
 Claude count and query the local index. They expose **the same data** that
-`search_emails` and `get_message` already return, and nothing else: no sync state,
-settings, AI decisions or internal ids, and no attachment content (only file names
-are indexed). `email_stats` returns counts and names, never mail text.
+`search_emails` and `get_message` already return, and nothing else, with one addition
+since 0.1.5: the numbers and outcomes of Clippy's own AI drafting
+(see [below](#clippys-own-records)). There is no sync state, no settings, no internal
+ids other than email ids, and no attachment content (only file names are indexed).
+`email_stats` returns counts and names, never mail text.
 
 `query_index` is read-only through several independent layers, so that a mistaken or
 malicious query can't change anything:
 
 - The connection to the index file is opened **read-only**, with writing switched
   off.
-- Only three views (`mail`, `mail_fts`, `mail_attachments`) can be read. Every table,
+- Only nine views (`mail`, `mail_fts`, `mail_attachments` and the six `clippy_*` views)
+  can be read. Every table,
   column and function access is checked, and anything else is refused, such as other
   tables, `PRAGMA`, `ATTACH`, loading extensions and every write.
 - One `SELECT` per call, no `?` parameters, a 10 second limit, at most 1000 rows, and
@@ -364,6 +367,34 @@ It can't touch your mailbox in Outlook at all: it only reads Clippy's own index.
 
 The text of a query (SQL), the values it returns and SQLite's error messages are
 **never written to the log**. See [Logs](#logs).
+
+### Clippy's own records
+
+The `clippy_*` views of `query_index` and the tools `explain_draft_decision` and
+`clippy_health` (all since 0.1.5) let Claude see what Clippy itself did. They are
+read-only and make no Outlook call, no Claude call and no network call.
+
+**What they expose:** times, outcomes (`drafted`, `skipped`, `failed` and so on), the
+rule that skipped an email, confidence, counts of Claude calls, token counts (including
+prompt-cache numbers), the state of each tracked draft, how much you changed a draft
+before sending (a similarity number and character counts), the learned time zone per
+email domain, the Outlook ids of emails and drafts (which `get_message` already takes),
+and in `clippy_health` the version, uptime, sync state and a short scrubbed log.
+
+**What they never expose:** the text of any draft, the text of anything you sent, the
+saved copies of drafts that [learning from your edits](ai-drafts.md#learning-from-how-you-edit-drafts)
+keeps, fingerprints of drafts, conversation topics, what Claude answered, prompts, and
+exception messages or stack traces. `explain_draft_decision` returns no subject,
+sender or body either. The tables behind the hidden columns can't be read even with
+`query_index`; the same read-only layers apply as above.
+
+**The in-memory log buffer.** For `clippy_health`, Clippy keeps the **newest 500
+warnings and errors** of its own log in memory only, whatever the log level is set to.
+Nothing is written to disk for it, and it is gone when Clippy exits. Each message is
+cleaned first: the token and API keys are masked (as in the log file), email addresses
+become `<email>`, links become `<link>`, file paths become `<path>`, and the text is cut
+at 200 characters. If an exception was logged, only its type name is kept, never its
+message, stack trace or inner exceptions.
 
 ## Prompt injection
 
@@ -376,7 +407,9 @@ before you send them, and read a meeting draft before you click **Send**.
 
 Logs are in `%LOCALAPPDATA%\ClippysRevenge\logs` and kept for 7 days. They contain
 tool names, counts and errors. The token, the saved API key and any `sk-ant-…` or `Bearer …` text are masked, as is the token in an attachment `/files/<token>` link, and mail bodies and search
-text are not logged. Activity events show subjects and counts only. The SQL of a `query_index` call and the text of a tool's error message (which can quote a search or a SQL error back to Claude) are not logged either, only the kind of error. Tool calls appear as the tool name, with counts and timings.
+text are not logged. Activity events show subjects and counts only. The SQL of a `query_index` call and the text of a tool's error message (which can quote a search or a SQL error back to Claude) are not logged either, only the kind of error. Tool calls appear as the tool name, with counts and timings. Since 0.1.5 a tool call that
+Clippy refuses (for example a path that isn't allowed) is logged as one Information line
+`Tool <name> refused the call.` without the message, instead of an Error.
 
 ## Unsigned executable
 
