@@ -256,7 +256,7 @@ Parallel: M22.1 first. Then M22.2 and M22.3 in parallel (disjoint files). M22.4 
 
 Parallel: Wave 1, all in parallel (disjoint files): M23.1, M23.2, M23.3, M23.4, M23.5, M23.8. M23.6 after M23.4 and M23.5 (M23.4 changes one modifier in `DraftWorker.cs`). M23.7 after M23.6 (both touch `DraftWorker.cs`). M23.9 after M23.2, M23.3, M23.4 and M23.6 (it wires everything in `Program.cs`). M23.10 (live) after M23.7, alongside M23.9. M23.11 (docs, version) after M23.9 and M23.10. M23.12 after the release.
 
-- [ ] M23.1 App: skip `null` elements of COM collections everywhere (`OutlookStores.List`/`ReadAccountSmtps`/`Walk`, `OutlookMail` folder, recipient and attachment loops, `OutlookMail.ObsoleteDraft`, `OutlookMail.Attachments`, `OutlookCalendar.Invites`/`.DraftInvites`/`.Events`, `OutlookAiMailbox`, `OutlookDateOffsetSource`, any other) with `if (x is null) continue;` and null-safe releases; new `ComNullGuardScanTests` with planted violations (§29.5, §29.9, §4) `{arch:brief}` (deps: none)
+- [x] M23.1 App: skip `null` elements of COM collections everywhere (`OutlookStores.List`/`ReadAccountSmtps`/`Walk`, `OutlookMail` folder, recipient and attachment loops, `OutlookMail.ObsoleteDraft`, `OutlookMail.Attachments`, `OutlookCalendar.Invites`/`.DraftInvites`/`.Events`, `OutlookAiMailbox`, `OutlookDateOffsetSource`, any other) with `if (x is null) continue;` and null-safe releases; new `ComNullGuardScanTests` with planted violations (§29.5, §29.9, §4) `{arch:brief}` (deps: none)
 - [x] M23.2 Core: `McpHttpHost` tool filter turns a tool's `McpException` (not `McpProtocolException`) into the identical `IsError` result itself and logs `Tool {Tool} refused the call.` at Information; other exceptions unchanged + tests (§29.6, §5.1) `{arch:brief}` (deps: none)
 - [x] M23.3 Core: `query_index` gets six read-only `clippy_*` temp views (empty when the base table is missing), authorizer allow-lists per base table, schema-6 `DefaultRealTables`, new texts and two examples + tests (§29.2, §11.12) `{arch:brief}` (deps: none)
 - [x] M23.4 Core: `DraftExplain` (status, explanation texts, rule texts, draft fates, revisits, `you_replied`, sent edit) and `EmailIndex.Explain.cs` reads (`AiDraftsForSource`, `RevisitsForDraft`, `SentEditFor`), `DraftWorker.SharedAiEnabled` made `internal` + tests (§29.3) `{arch:brief}` (deps: none)
@@ -413,3 +413,4 @@ Append one line per finished task: `YYYY-MM-DD M#.# <short summary> (<commit>)`.
 2026-12-04 M23.2 tool refusals logged at Information, same result text (d1cfaa3)
 2026-12-04 M23.4 DraftExplain + EmailIndex.Explain reads (84f61e7)
 2026-12-04 M23.3 six clippy_* views for query_index, authorizer column lists (527a26e)
+2026-12-04 M23.1 null COM items skipped in App loops, ComNullGuardScanTests (c164ef5)
