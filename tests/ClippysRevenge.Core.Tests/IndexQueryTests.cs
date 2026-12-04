@@ -375,4 +375,141 @@ public class IndexQueryTests : IndexQueryFixture
         }
         Assert.Equal("6", fresh.GetMeta("schema_version"));
     }
+
+    // ---- clippy_* views (SPEC 29.2) ----
+
+    private static string Local(DateTimeOffset t) =>
+        t.ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+
+    private void ExecRaw(string sql)
+    {
+        using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Indexes.For("").DbPath, Pooling = false }.ToString());
+        c.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
+    }
+
+    private void SeedAi()
+    {
+        var own = Indexes.For("");
+        own.UpsertDecision(new AiDecision("o1", "<imid-o1@x>", "Budget 2026 review", T(10), AiOutcome.Drafted,
+            null, 1, 1, 0.9, "d1", T(10)));
+        own.RecordAiDraft("d1", "o1", T(10), new string('a', 64), T(10), T(10));
+        own.AddRevisit("d1", T(11), AiRevisitOutcome.Keep, 1);
+        own.AddAiCall(T(12), ModelCallKind.Draft, "api", true, new TokenUsage(10, 5, 100, 7));
+        own.AddAiCall(T(13), ModelCallKind.Revisit, "cli", true, new TokenUsage(20, 6, null, null));
+        own.SetDomainZone("contoso.com", "Europe/Berlin", "headers", 3, T(14));
+        ExecRaw($"INSERT INTO ai_edits (sent_entry_id, sent, similarity, draft_chars, sent_chars, draft_text, sent_text) VALUES ('S1', {T(15).ToUnixTimeSeconds()}, 0.5, 10, 12, 'dt', 'st'), ('S2', {T(16).ToUnixTimeSeconds()}, 0.99, 10, 10, 'dt', 'st')");
+    }
+
+    [Fact]
+    public void T11_Clippy_Decisions()
+    {
+        SeedAi();
+        var r = Q("SELECT * FROM clippy_decisions WHERE id = 'o1'");
+        Assert.Equal(["id", "decided", "decided_unix", "outcome", "rule", "confidence", "model_calls", "attempts", "draft_id", "draft_created"], r.Columns);
+        var row = Assert.Single(r.Rows);
+        Assert.Equal("o1", row[0]);
+        Assert.Equal(Local(T(10)), row[1]);
+        Assert.Equal(T(10).ToUnixTimeSeconds(), row[2]);
+        Assert.Equal("drafted", row[3]);
+        Assert.Null(row[4]);
+        Assert.Equal(0.9, row[5]);
+        Assert.Equal("d1", row[8]);
+        Assert.Equal(Local(T(10)), row[9]);
+    }
+
+    [Fact]
+    public void T12_Decisions_JoinMail()
+    {
+        SeedAi();
+        var r = Q("SELECT m.subject, d.outcome FROM clippy_decisions d JOIN mail m ON m.id = d.id");
+        var row = Assert.Single(r.Rows);
+        Assert.Equal("Budget 2026 review", row[0]);
+        Assert.Equal("drafted", row[1]);
+    }
+
+    [Fact]
+    public void T13_Drafts_And_Revisits()
+    {
+        SeedAi();
+        var r = Q("SELECT d.state, count(r.outcome) FROM clippy_drafts d LEFT JOIN clippy_revisits r ON r.draft_id = d.draft_id GROUP BY d.draft_id");
+        var row = Assert.Single(r.Rows);
+        Assert.Equal("open", row[0]);
+        Assert.Equal(1L, row[1]);
+        Assert.Equal(["draft_id", "id", "created", "created_unix", "state", "attempts", "checked", "updated"], Q("SELECT * FROM clippy_drafts").Columns);
+        Assert.Equal(["draft_id", "decided", "decided_unix", "outcome", "model_calls"], Q("SELECT * FROM clippy_revisits").Columns);
+    }
+
+    [Fact]
+    public void T14_Calls()
+    {
+        SeedAi();
+        var r = Q("SELECT kind, sum(cache_read) FROM clippy_calls GROUP BY kind ORDER BY kind");
+        Assert.Equal("draft", r.Rows[0][0]);
+        Assert.Equal(100L, r.Rows[0][1]);
+        Assert.Equal("revisit", r.Rows[1][0]);
+        Assert.Null(r.Rows[1][1]);
+        var all = Q("SELECT * FROM clippy_calls ORDER BY unix_time");
+        Assert.Equal(["at", "unix_time", "kind", "backend", "outcome", "input", "output", "cache_read", "cache_creation"], all.Columns);
+        Assert.Null(all.Rows[1][7]);
+        Assert.Equal(Local(T(12)), all.Rows[0][0]);
+    }
+
+    [Fact]
+    public void T15_Edits_Unchanged()
+    {
+        SeedAi();
+        var r = Q("SELECT similarity, unchanged FROM clippy_edits ORDER BY sent_unix");
+        Assert.Equal(0.5, r.Rows[0][0]);
+        Assert.Equal(0L, r.Rows[0][1]);
+        Assert.Equal(0.99, r.Rows[1][0]);
+        Assert.Equal(1L, r.Rows[1][1]);
+        Assert.Equal(["sent_id", "sent", "sent_unix", "similarity", "draft_chars", "sent_chars", "unchanged"], Q("SELECT * FROM clippy_edits").Columns);
+    }
+
+    [Fact]
+    public void T16_Zones()
+    {
+        SeedAi();
+        var r = Q("SELECT * FROM clippy_zones");
+        Assert.Equal(["domain", "zone_id", "source", "samples", "updated"], r.Columns);
+        var row = Assert.Single(r.Rows);
+        Assert.Equal("contoso.com", row[0]);
+        Assert.Equal("Europe/Berlin", row[1]);
+        Assert.Equal("headers", row[2]);
+        Assert.Equal(3L, row[3]);
+        Assert.Equal(Local(T(14)), row[4]);
+    }
+
+    [Fact]
+    public void T17_AiExamples_Run()
+    {
+        SeedAi();
+        Assert.NotEmpty(Q(IndexQueryTexts.ExampleDecisions).Rows);
+        Assert.NotEmpty(Q(IndexQueryTexts.ExampleCalls).Rows);
+    }
+
+    [Fact]
+    public void T18_MissingAiTables_GiveEmptyViews()
+    {
+        ExecRaw("DROP TABLE ai_calls; DROP TABLE ai_edits; DROP TABLE domain_zones;");
+        var r = Q("SELECT * FROM clippy_calls");
+        Assert.Empty(r.Rows);
+        Assert.Equal(["at", "unix_time", "kind", "backend", "outcome", "input", "output", "cache_read", "cache_creation"], r.Columns);
+        Assert.Empty(Q("SELECT * FROM clippy_edits").Rows);
+        Assert.Empty(Q("SELECT * FROM clippy_zones").Rows);
+        Assert.Equal(3, Q("SELECT * FROM mail").RowCount);
+    }
+
+    [Fact]
+    public void T19_All_CallsPerMailbox()
+    {
+        SeedAi();
+        var r = Q("SELECT count(*) FROM clippy_calls", "all");
+        Assert.Equal(3, r.RowCount);
+        Assert.Equal(2L, r.Rows.Single(x => (string)x[0]! == "")[1]);
+        Assert.Equal(0L, r.Rows.Single(x => (string)x[0]! == Shared)[1]);
+    }
 }

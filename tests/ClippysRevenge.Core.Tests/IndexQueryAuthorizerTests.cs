@@ -61,7 +61,7 @@ public class IndexQueryAuthorizerTests
     [Theory]
     [InlineData("meta")]
     [InlineData("sync_state")]
-    [InlineData("ai_decisions")]
+    [InlineData("ai_draft_texts")]
     [InlineData("sqlite_master")]
     [InlineData("sqlite_schema")]
     [InlineData("sqlite_temp_master")]
@@ -94,7 +94,7 @@ public class IndexQueryAuthorizerTests
     {
         Deny("column emails.store_id", D(raw.SQLITE_READ, "emails", "store_id", "main", "mail"));
         Deny("table meta", D(raw.SQLITE_READ, "meta", "key", "main", "mail"));
-        Deny("table ai_decisions", D(raw.SQLITE_READ, "ai_decisions", "outcome", "main", "mail_fts"));
+        Deny("column ai_decisions.source_imid", D(raw.SQLITE_READ, "ai_decisions", "source_imid", "main", "mail_fts"));
         Deny("column attachments.rowid", D(raw.SQLITE_READ, "attachments", "rowid", "main", "mail_attachments"));
     }
 
@@ -176,4 +176,28 @@ public class IndexQueryAuthorizerTests
     [InlineData(";/**/ DROP TABLE emails", false)]
     public void IsEmptyTail_Cases(string? tail, bool expected) =>
         Assert.Equal(expected, IndexQuery.IsEmptyTail(tail));
+
+    [Fact]
+    public void ClippyViews_ReadAndColumnRules()
+    {
+        Allow(D(raw.SQLITE_READ, "clippy_calls", "kind", "main", null));
+        Allow(D(raw.SQLITE_READ, "ai_calls", "cache_read", "main", "clippy_calls"));
+        Deny("column ai_edits.draft_text", D(raw.SQLITE_READ, "ai_edits", "draft_text", "main", "clippy_edits"));
+        Deny("column ai_edits.sent_text", D(raw.SQLITE_READ, "ai_edits", "sent_text", "main", "mail"));
+        Deny("column ai_drafts.fingerprint", D(raw.SQLITE_READ, "ai_drafts", "fingerprint", "main", "clippy_drafts"));
+        Deny("column ai_decisions.source_imid", D(raw.SQLITE_READ, "ai_decisions", "source_imid", "main", "clippy_decisions"));
+        Deny("column ai_decisions.conversation_topic", D(raw.SQLITE_READ, "ai_decisions", "conversation_topic", "main", "clippy_decisions"));
+        Deny("column ai_calls.input", D(raw.SQLITE_READ, "ai_calls", "input", "main", null));
+        Deny("table ai_draft_texts", D(raw.SQLITE_READ, "ai_draft_texts", "text", "main", "clippy_edits"));
+    }
+
+    [Fact]
+    public void ClippyTables_NoColumnRead()
+    {
+        Allow(D(raw.SQLITE_READ, "ai_calls", "", "main", null));
+        Deny("table ai_draft_texts", D(raw.SQLITE_READ, "ai_draft_texts", "", "main", null));
+        Deny("table domain_zone_obs", D(raw.SQLITE_READ, "domain_zone_obs", "", "main", null));
+        Deny("table ai_draft_texts", D(raw.SQLITE_READ, "ai_draft_texts", "", null, null));
+        Allow(D(raw.SQLITE_READ, "my_cte", "", null, null));
+    }
 }
