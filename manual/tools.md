@@ -106,6 +106,13 @@ Outlook's default folders keep their English names in the index (`Inbox`,
 `Sent Items`, `Drafts`, `Deleted Items`), also when Outlook shows them in another
 language.
 
+**Teams chats.** With the [Teams integration](teams.md), chat messages are indexed
+in the `Teams` folder: `folder="Teams"` searches only chats, an empty `folder`
+searches chats and email together. Each chat email is sent from your own address, so
+`sender` doesn't find the chat author. Use `subject` (the subject is
+`<sender> [Teams]`, or `<chat name> - <sender> [Teams]` for copied history) or
+`query`.
+
 Each result has `id`, `mailbox`, `folder`, `date` (local time), `from`,
 `sender_email`, `to`, `subject`, `has_attachments`, `attachments[]` (`position`,
 `filename`, `size`, `inline`) and `snippet`. With `query`, the snippet shows the matching
@@ -120,6 +127,12 @@ an ISO date like 2026-03-01 or a date-time like 2026-03-01T14:30 (local time).`
 
     Claude calls `search_emails` with `sender="accounting"`, `unread=true`,
     `attachment_ext="pdf"`, `date_from="2026-03-01"`.
+
+??? example "Example request: Teams chats"
+    "What did Alex say about the budget in Teams this week?"
+
+    Claude calls `search_emails` with `folder="Teams"`, `subject="Alex"`,
+    `query="budget"` and `date_from` set to Monday.
 
 ### get_message
 
@@ -196,6 +209,10 @@ There is no `limit` or `offset`.
 the group for senders with no valid address. Recipients with no valid address are
 skipped, so `recipient` and `recipient_domain` have no `(unknown)` group. Any other `group_by` value returns an error that lists the
 valid ones.
+
+In the `Teams` folder ([Teams integration](teams.md)) every email is from your own
+address, so `group_by="sender"` gives one group. Use `folder`, `month`, `week`,
+`weekday` or `hour` there, for example "how many Teams messages per week".
 
 The result is `group_by`, `mailbox`, `total` (matching emails, not recipient
 entries), `distinct` (number of groups), `truncated` (true when there are more

@@ -78,6 +78,11 @@ Teams chats are ordinary emails in the index, so the normal [tools](tools.md) wo
 - `get_message` reads a chat message, including its **Open in Teams** link.
 - `email_stats` and `query_index` count chats like any folder.
 
+**Find the chat author by subject, not sender.** The flow sends every chat email from
+your own address, so the `sender` filter (and `email_stats` by sender) only ever sees
+you. The author is in the subject, `<sender> [Teams]`, and in the body. Claude should
+use `subject="Alex"` or a `query`. See [search_emails](tools.md#search_emails).
+
 Examples you can ask Claude:
 
 - "What did Alex say about the budget, in Teams or email, this week?"
