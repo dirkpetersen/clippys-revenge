@@ -3,6 +3,16 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
+## Unreleased
+
+- **Teams integration.** A new companion in
+  [`integrations/teams`](https://github.com/dirkpetersen/clippys-revenge/tree/main/integrations/teams)
+  forwards your Teams chats into a **Teams** folder in Outlook (a Power Automate flow in
+  your own account plus an Outlook rule). Add the folder to the index and Claude searches
+  chats and email together. Clippy itself is unchanged. See [Teams integration](teams.md).
+- **Fixed: Cancel in Settings did nothing.** **Cancel** and Esc now close the Settings
+  window without saving. **Close** in the writing-style **View** window works again too.
+
 ## v0.1.5 - 2026-12-04
 
 Claude Code can now see what Clippy itself did, two log problems are fixed, and AI drafts

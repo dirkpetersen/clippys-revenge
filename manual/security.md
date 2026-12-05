@@ -122,6 +122,11 @@ Clippy makes exactly two kinds of outbound connection:
 All connections use HTTPS with normal certificate checks. Update downloads follow
 redirects only to GitHub's own hosts.
 
+The optional [Teams integration](teams.md) adds no connection to Clippy. Its flow runs
+in Microsoft's Power Automate under your own account and delivers chats as ordinary
+email; Clippy then reads them from Outlook like any other mail. The `pac` sign-in and the
+Power Automate connections belong to that companion, and Clippy never sees them.
+
 ## Update trust model
 
 An update is accepted when it comes over HTTPS from the project's GitHub release

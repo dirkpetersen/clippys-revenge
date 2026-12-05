@@ -46,6 +46,9 @@ next week when the five of us are free".
 - **Prepare meetings.** `create_meeting_draft` saves a meeting unsent in your calendar.
   The tray lists your **Draft invites** and shows a yellow badge until you send them.
 - **Shared mailboxes.** Index and use shared mailboxes from your Outlook profile.
+- **Teams chats (optional).** A companion Power Automate flow forwards your Teams chats
+  into a **Teams** folder in Outlook, so Claude searches chats and email together. See
+  [Teams integration](teams.md).
 - **AI drafts (optional, off by default).** Clippy asks Claude to write reply drafts to
   new mail in your own style, using your Claude Code or an Anthropic API key. The
   default model is the latest Opus. When an email asks for a meeting, the draft offers

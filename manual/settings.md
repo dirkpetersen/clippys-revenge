@@ -4,7 +4,8 @@ Open Settings from the tray menu, **Settings…**. The window is titled
 `Clippy's Revenge — Settings` and has five tabs: **Connection**, **Index**,
 **Scheduling**, **General** and **AI drafts**.
 
-- Changes apply when you press **OK** or **Apply**. **Cancel** discards them. The
+- Changes apply when you press **OK** or **Apply**. **Cancel** (or Esc) closes the
+  window and discards them. The
   exceptions are on the AI drafts tab: giving consent and saving or removing an API key
   take effect at once.
 - A wrong value is rejected, with the reason next to the field (for example

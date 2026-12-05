@@ -333,6 +333,14 @@ treat that as you would any use of an AI assistant with your mail. The optional
 No. There is no Graph API, Entra app registration or OAuth. If Outlook can open
 the mail, Clippy can use it.
 
+## Can Clippy see my Teams chats?
+
+Yes, once they're forwarded into Outlook. The [Teams integration](teams.md) sets up a
+Power Automate flow in your own Microsoft 365 account that emails each chat message to
+you, and an Outlook rule that files them into a **Teams** folder. Add that folder under
+**Settings → Index**, and Claude searches chats and email together. Clippy itself never
+talks to Teams and needs no extra permissions.
+
 ## Can Claude answer "who emails me the most?" or "how much mail do I get per month?"
 
 Yes, in one call. Ask in plain language, for example "top 10 people who emailed me in
