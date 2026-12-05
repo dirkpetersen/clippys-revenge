@@ -76,7 +76,8 @@ entries, and a search for `folder="inbox"` does not include subfolders. `Inbox`,
 `Sent Items`, `Drafts` and `Deleted Items` always mean that mailbox's default
 folder, whatever language Outlook uses: a German `Gesendete Elemente` is indexed and
 shown as `Sent Items`, and `Entwürfe` as `Drafts`. Other folders keep their own
-names, such as `Archive\2025` or `Inbox\Projects`.
+names, such as `Archive\2025` or `Inbox\Projects`. To search Teams chats too, forward
+them into a `Teams` folder and add it here (see [Teams integration](teams.md)).
 
 ## Keeping up to date
 

@@ -1,0 +1,367 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_teams": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "dp_sharedteams_chatforwarder"
+        },
+        "api": {
+          "name": "shared_teams"
+        }
+      },
+      "shared_office365": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "dp_sharedoffice365_chatforwarder"
+        },
+        "api": {
+          "name": "shared_office365"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "Run_once": {
+          "type": "Recurrence",
+          "recurrence": {
+            "frequency": "Day",
+            "interval": 1,
+            "startTime": "__BACKFILL_START__"
+          }
+        }
+      },
+      "actions": {
+        "Only_first_run": {
+          "type": "If",
+          "runAfter": {},
+          "expression": {
+            "greater": [
+              "@ticks(utcNow())",
+              "@ticks('__BACKFILL_GUARD__')"
+            ]
+          },
+          "actions": {
+            "Already_ran_stop": {
+              "type": "Terminate",
+              "runAfter": {},
+              "inputs": {
+                "runStatus": "Succeeded"
+              }
+            }
+          },
+          "else": {
+            "actions": {}
+          }
+        },
+        "Cutoff": {
+          "type": "Compose",
+          "runAfter": {
+            "Only_first_run": [
+              "Succeeded"
+            ]
+          },
+          "inputs": "@formatDateTime(addDays(utcNow(), -__DAYS__), 'yyyy-MM-ddTHH:mm:ss.fffZ')"
+        },
+        "Init_Before": {
+          "type": "InitializeVariable",
+          "runAfter": {
+            "Cutoff": [
+              "Succeeded"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "Before",
+                "type": "string",
+                "value": ""
+              }
+            ]
+          }
+        },
+        "Init_MorePages": {
+          "type": "InitializeVariable",
+          "runAfter": {
+            "Init_Before": [
+              "Succeeded"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "MorePages",
+                "type": "boolean",
+                "value": true
+              }
+            ]
+          }
+        },
+        "List_chats": {
+          "type": "OpenApiConnection",
+          "runAfter": {
+            "Init_MorePages": [
+              "Succeeded"
+            ]
+          },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "GetChats",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {
+              "chatType": "all",
+              "topic": "all"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Filter_recent_chats": {
+          "type": "Query",
+          "runAfter": {
+            "List_chats": [
+              "Succeeded"
+            ]
+          },
+          "inputs": {
+            "from": "@body('List_chats')?['value']",
+            "where": "@greaterOrEquals(ticks(item()?['lastUpdatedDateTime']), ticks(outputs('Cutoff')))"
+          }
+        },
+        "For_each_chat": {
+          "type": "Foreach",
+          "foreach": "@body('Filter_recent_chats')",
+          "runAfter": {
+            "Filter_recent_chats": [
+              "Succeeded"
+            ]
+          },
+          "runtimeConfiguration": {
+            "concurrency": {
+              "repetitions": 1
+            }
+          },
+          "actions": {
+            "List_members": {
+              "type": "OpenApiConnection",
+              "runAfter": {},
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "ListMembers",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "threadType": "groupchat",
+                  "body/recipient": "@items('For_each_chat')?['id']"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "Small_chat": {
+              "type": "If",
+              "runAfter": {
+                "List_members": [
+                  "Succeeded",
+                  "Failed"
+                ]
+              },
+              "expression": {
+                "lessOrEquals": [
+                  "@length(coalesce(body('List_members')?['value'], createArray()))",
+                  "@int('__MAX_MEMBERS__')"
+                ]
+              },
+              "actions": {
+                "Other_members": {
+                  "type": "Query",
+                  "runAfter": {},
+                  "inputs": {
+                    "from": "@coalesce(body('List_members')?['value'], createArray())",
+                    "where": "@not(equals(toLower(coalesce(item()?['email'], '')), toLower('__RECIPIENT__')))"
+                  }
+                },
+                "Member_names": {
+                  "type": "Select",
+                  "runAfter": {
+                    "Other_members": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "from": "@body('Other_members')",
+                    "select": "@item()?['displayName']"
+                  }
+                },
+                "Chat_name": {
+                  "type": "Compose",
+                  "runAfter": {
+                    "Member_names": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": "@trim(coalesce(items('For_each_chat')?['topic'], join(body('Member_names'), ', '), 'Chat'))"
+                },
+                "Reset_Before": {
+                  "type": "SetVariable",
+                  "runAfter": {
+                    "Chat_name": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "Before",
+                    "value": "@formatDateTime(utcNow(), 'yyyy-MM-ddTHH:mm:ss.fffZ')"
+                  }
+                },
+                "Reset_MorePages": {
+                  "type": "SetVariable",
+                  "runAfter": {
+                    "Reset_Before": [
+                      "Succeeded"
+                    ]
+                  },
+                  "inputs": {
+                    "name": "MorePages",
+                    "value": true
+                  }
+                },
+                "Until_no_more_pages": {
+                  "type": "Until",
+                  "runAfter": {
+                    "Reset_MorePages": [
+                      "Succeeded"
+                    ]
+                  },
+                  "expression": "@equals(variables('MorePages'), false)",
+                  "limit": {
+                    "count": 60,
+                    "timeout": "PT2H"
+                  },
+                  "actions": {
+                    "Get_messages": {
+                      "type": "OpenApiConnection",
+                      "runAfter": {},
+                      "inputs": {
+                        "host": {
+                          "connectionName": "shared_teams",
+                          "operationId": "GetMessagesFromChat",
+                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                        },
+                        "parameters": {
+                          "chatId": "@items('For_each_chat')?['id']",
+                          "$filter": "lastModifiedDateTime gt @{outputs('Cutoff')} and lastModifiedDateTime lt @{variables('Before')}",
+                          "$orderby": "lastModifiedDateTime desc",
+                          "$top": "50"
+                        },
+                        "authentication": "@parameters('$authentication')"
+                      }
+                    },
+                    "Real_messages": {
+                      "type": "Query",
+                      "runAfter": {
+                        "Get_messages": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "from": "@coalesce(body('Get_messages')?['value'], createArray())",
+                        "where": "@and(equals(item()?['messageType'], 'message'), not(equals(item()?['deleted'], true)))"
+                      }
+                    },
+                    "For_each_message": {
+                      "type": "Foreach",
+                      "foreach": "@body('Real_messages')",
+                      "runAfter": {
+                        "Real_messages": [
+                          "Succeeded"
+                        ]
+                      },
+                      "runtimeConfiguration": {
+                        "concurrency": {
+                          "repetitions": 1
+                        }
+                      },
+                      "actions": {
+                        "Send_an_email_(V2)": {
+                          "type": "OpenApiConnection",
+                          "runAfter": {},
+                          "inputs": {
+                            "host": {
+                              "connectionName": "shared_office365",
+                              "operationId": "SendEmailV2",
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                            },
+                            "parameters": {
+                              "emailMessage/To": "__RECIPIENT__",
+                              "emailMessage/Subject": "@{outputs('Chat_name')} - @{coalesce(items('For_each_message')?['from']?['user']?['displayName'], 'Unknown')} [Teams]",
+                              "emailMessage/Body": "<p><b>Chat:</b> @{outputs('Chat_name')}<br><b>From:</b> @{coalesce(items('For_each_message')?['from']?['user']?['displayName'], 'Unknown')}<br><b>Sent:</b> @{convertFromUtc(items('For_each_message')?['createdDateTime'], '__TIMEZONE__', 'yyyy-MM-dd HH:mm')} (__TIMEZONE__)<br><a href=\"https://teams.microsoft.com/l/message/@{items('For_each_chat')?['id']}/@{items('For_each_message')?['id']}\">Open in Teams</a><br><i>Copied from Teams chat history</i></p><hr>@{items('For_each_message')?['body']?['content']}",
+                              "emailMessage/Importance": "Low"
+                            },
+                            "authentication": "@parameters('$authentication')"
+                          }
+                        }
+                      }
+                    },
+                    "Next_before": {
+                      "type": "Compose",
+                      "runAfter": {
+                        "For_each_message": [
+                          "Succeeded",
+                          "Failed"
+                        ]
+                      },
+                      "inputs": "@if(empty(coalesce(body('Get_messages')?['value'], createArray())), variables('Before'), last(body('Get_messages')?['value'])?['lastModifiedDateTime'])"
+                    },
+                    "Set_Before": {
+                      "type": "SetVariable",
+                      "runAfter": {
+                        "Next_before": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "name": "Before",
+                        "value": "@{outputs('Next_before')}"
+                      }
+                    },
+                    "Set_MorePages": {
+                      "type": "SetVariable",
+                      "runAfter": {
+                        "Set_Before": [
+                          "Succeeded"
+                        ]
+                      },
+                      "inputs": {
+                        "name": "MorePages",
+                        "value": "@equals(length(coalesce(body('Get_messages')?['value'], createArray())), 50)"
+                      }
+                    }
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}

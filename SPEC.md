@@ -10216,3 +10216,70 @@ Core:
 Live (`[Trait("live","claude")]`): two API calls with the same stable
 system part (at least 2,048 tokens) a few seconds apart; the second
 reports `cache_read > 0`.
+
+## 30. Teams integration (companion, outside the app)
+
+Added 2026-12-04 at the user's request. Goal: Clippy sees Teams chats
+and email from one source, the Outlook mailbox. Clippy itself gains no
+Teams code: chats reach Outlook through a **companion Power Automate
+solution** the user deploys into their own Microsoft 365 account. Every
+§1 rule still holds for the app; nothing in `src/` changes.
+
+### 30.1 Location and scope
+
+- `integrations/teams/`: `Deploy-TeamsChatForwarder.ps1`, `README.md`,
+  `src/Other/*.xml` (solution manifest, two connection references) and
+  `src/Workflows/*.json(.data.xml)` (two cloud flow templates with
+  `__TOKEN__` placeholders). Build output (`out/`, with the user's
+  connection ids) is git-ignored and never committed. No MSBuild project
+  (`.cdsproj`): §1.9 stays one app, one core, one test project.
+- It's not part of the app, the installer, the release zip or CI. The user
+  runs the script once, by hand.
+
+### 30.2 What it does
+
+- **Forwarder flow:** on every new message in a Teams chat the user is
+  in (1:1, group, meeting chat) with at most `MaxMembers` (default 25)
+  members, and not a system event, it emails the user's own address with
+  the subject `<sender> [Teams]`. The body holds sender, sent time, an
+  *Open in Teams* link and the message HTML. If the member count can't
+  be read, the message is forwarded.
+- **Backfill flow (run once, optional):** the last `BackfillDays`
+  (default 90) of chat history, subject `<chat name> - <sender> [Teams]`.
+  It's deployed switched off unless `-Backfill` is given; with it, the flow
+  fires once about 5 minutes after import and a guard stops later runs.
+- **Outlook rule** `Teams chats -> Teams folder` (server-side): subject
+  contains `[Teams]` → move to the top-level folder `Teams` (`-FolderName`)
+  → stop processing rules. The script creates the folder and the rule
+  through COM if they're missing and leaves existing ones unchanged.
+
+### 30.3 Rules for the companion
+
+- The deploy script **attaches to a running classic Outlook only**
+  (`GetActiveObject`) and never starts it (§1.7). Without Outlook it
+  stops, or with `-SkipOutlookRule` the user creates the rule by hand.
+- Teams access is through the Power Automate Teams and Office 365 Outlook
+  connectors in the user's own account (no tenant admin consent). Clippy
+  never sees those connections, their tokens or `pac` sign-ins. §1's "no
+  Graph, no OAuth" applies to Clippy and is unchanged.
+- The forwarded mail is sent by the user's own flow to the user's own
+  mailbox. Clippy still never sends anything (§1.4).
+- The Outlook rule (not Clippy) moves incoming `[Teams]` mail into the
+  folder. Clippy still never moves mail (§1.4).
+
+### 30.4 How Clippy uses the mail
+
+- The user adds the `Teams` folder under Settings → Index
+  (`IndexedFolders`, §5). It's indexed like any other folder: search
+  with `folder="Teams"`, or across all folders.
+- AI drafting (§19) doesn't draft for these mails: only rows in `Inbox`
+  itself are candidates, and even there the `self` rule would skip them,
+  since the sender is the user's own address.
+- Edited or deleted Teams messages aren't updated; channel posts aren't
+  included; files arrive as links only (README "Limitations").
+
+### 30.5 Docs
+
+User guide page `manual/teams.md` ("Teams integration"), linked from
+the Use section of the site nav; `integrations/teams/README.md` is the
+full deploy reference.

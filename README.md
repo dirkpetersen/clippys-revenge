@@ -54,6 +54,10 @@ Turn on [AI drafts](https://dirkpetersen.github.io/clippys-revenge/ai-drafts/) a
 
 More in the manual: [tray menu](https://dirkpetersen.github.io/clippys-revenge/tray/), [every setting](https://dirkpetersen.github.io/clippys-revenge/settings/) and [Activity messages](https://dirkpetersen.github.io/clippys-revenge/activity/).
 
+## Teams integration (optional)
+
+To give Claude your Teams chats as well as your email, forward them into Outlook. The companion in [`integrations/teams`](integrations/teams/) deploys a Power Automate flow (in your own Microsoft 365 account) that emails each new chat message to you as `<sender> [Teams]`, plus an Outlook rule that files them into a **Teams** folder. Add that folder under **Settings → Index** and Clippy searches chats and email together. Clippy itself has no Teams code, no Graph and no OAuth. See [Teams integration](https://dirkpetersen.github.io/clippys-revenge/teams/).
+
 ## Updates
 
 The installed copy checks GitHub once a week and installs a newer release at its next start, with a SHA-256 check and automatic rollback. Choose **Install automatically**, **Only tell me** or **Don't check** in Settings. See [Updates](https://dirkpetersen.github.io/clippys-revenge/updates/).

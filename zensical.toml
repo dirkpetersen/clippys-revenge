@@ -22,6 +22,7 @@ nav = [
     "indexing.md",
     "calendar.md",
     "ai-drafts.md",
+    "teams.md",
   ] },
   { "Reference" = [
     "security.md",
