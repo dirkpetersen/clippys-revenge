@@ -123,6 +123,8 @@ internal sealed partial class SettingsForm : Form
 
         _ok.Click += async (_, _) => await ApplyAsync(close: true);
         _apply.Click += async (_, _) => await ApplyAsync(close: false);
+        // The form is shown modeless (Show), so DialogResult alone never closes it.
+        _cancel.Click += (_, _) => Close();
         _statsTimer.Tick += (_, _) =>
         {
             if (_tabs.SelectedIndex == (int)SettingsTab.Index) RefreshStats();
