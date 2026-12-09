@@ -172,7 +172,7 @@ a configured shared mailbox's address; search tools also accept `all`).
 | `get_message` | Full message by id, fetched live from Outlook |
 | `get_attachment` | Saves one attachment to a permitted folder, returns its path |
 | `save_attachments` | Saves the attachments of all messages matching a search |
-| `attachment_link` | One-time download link for one attachment (10 minutes, one download, up to 100 MB), plus the `curl` command that saves it in the shell's current folder. The command finds the token in Claude Code's config (else `CLIPPY_TOKEN`). The tool for WSL, sandboxes and other computers, and for reading an attachment's content. The file content never goes through the model |
+| `attachment_link` | One-time download link for one attachment (10 minutes, one download, up to 100 MB), plus the `curl` command that saves it in the shell's current folder. The command tries the token in Claude Code's config, then `CLIPPY_TOKEN`. The tool for WSL, sandboxes and other computers, and for reading an attachment's content. The file content never goes through the model |
 | `create_draft` | Saves a new draft (never sends), with signature and attachments |
 | `reply_draft` | Saves a reply or reply-all draft (never sends) |
 | `list_events` | Calendar events in a date range |

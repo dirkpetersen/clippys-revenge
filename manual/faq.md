@@ -406,9 +406,14 @@ Claude Code's config. If it ever answers `401`, Claude tells you how to fix it; 
 
 ## curl says 401 when Claude downloads an attachment
 
-The shell doesn't have your token, or has an old one. Open **Settings, Connection**,
-press **Copy WSL token line** and put the line in `~/.bashrc` in WSL, then
-`source ~/.bashrc`. After **Regenerate auth token** you must do this again. A
+Neither token the command tried was accepted. It tries the one in Claude Code's
+config (`claude mcp get clippy`) first, then `CLIPPY_TOKEN`. Usual causes: the shell
+can't run `claude`, you added Clippy under a name other than `clippy`, or both tokens
+are outdated. Claude follows the note in the result: if `claude mcp list` shows
+Clippy's URL under another name, it runs the command with that name. Otherwise it asks
+you to open **Settings, Connection**, press **Copy WSL token line**, put the line in
+`~/.bashrc` on that computer and restart Claude Code. After **Regenerate auth token**,
+run the new `claude mcp add` command (and update `CLIPPY_TOKEN` if you set one). A
 `401` does not use up the link, so the same command works once the token is right
 (if the 10 minutes haven't passed).
 

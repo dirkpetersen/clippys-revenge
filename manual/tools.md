@@ -510,15 +510,18 @@ An attached email that has no file name is listed as `<subject>.msg` (or
 Finds emails with the same filters as `search_emails` and saves their attachments
 into one folder on your Windows PC. `attachment_name` and `attachment_ext` also choose which
 attachments are saved. Inline images are skipped unless `include_inline` is true.
-Returns `saved[]`, `failed[]`, `count` (number saved) and a `note`: when files were
-saved, the same Windows-path note as `get_attachment` (use `attachment_link` if the
-paths can't be read), otherwise why nothing was saved. Each `saved` entry has `id`, `mailbox`, `position`,
+Returns `saved[]`, `failed[]`, `count` (number saved) and a `note`. Each `saved` entry has `id`, `mailbox`, `position`,
 `filename`, `path` and `size`; each `failed` entry has `id`, `mailbox`, `position`,
 `filename` and `error`. One failure doesn't stop the rest, except when Outlook
 closes or stops responding: then every attachment not yet saved is listed in
-`failed` with that error. Emails are saved newest first. The `note` is `No emails
-matched the filters.` or `<n> email(s) matched, but none had attachments to save.
-Inline attachments are skipped unless include_inline is true.`
+`failed` with that error. Emails are saved newest first. The `note` is one of:
+
+- `No emails matched the filters.`
+- `<n> email(s) matched, but none had attachments to save. Inline attachments are
+  skipped unless include_inline is true.`
+- when files were saved, the same Windows-path note as `get_attachment`: `Saved on
+  the user's Windows PC. If you can't open this path (WSL, container or sandbox,
+  another computer), call attachment_link with the same id and filename instead.`
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -583,13 +586,13 @@ Result:
 The `curl` command has this shape:
 
 ```bash
-t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; curl -fsS -H "Authorization: Bearer ${t:-$CLIPPY_TOKEN}" -o 'Q3 report.pdf' 'http://127.0.0.1:8765/files/<link token>'
+(t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; for k in "$t" "$CLIPPY_TOKEN"; do [ -n "$k" ] && curl -fsS -H "Authorization: Bearer $k" -o 'Q3 report.pdf' 'http://127.0.0.1:8765/files/<link token>' && exit 0; done; exit 1)
 ```
 
 The real token is never in the result or the conversation: the shell looks it up
-itself, from Claude Code's config first and `$CLIPPY_TOKEN` second, and never prints
-it. The
-file name in the command is made safe to put in single quotes: characters Windows
+itself and never prints it. It tries the token in Claude Code's config first, then
+`$CLIPPY_TOKEN` if that fails, so an outdated entry in one doesn't block the other.
+Looking up the config takes about 3 seconds. The file name in the command is made safe to put in single quotes: characters Windows
 doesn't allow in file names and every `'` become `_`, and a leading `-` or `.` is
 replaced by `_`, so the name can never be taken for an option or be a hidden file. The file is saved with that name in the folder where the command runs,
 and an existing file with the same name is overwritten by `curl`, so ask Claude to run
@@ -603,15 +606,6 @@ How the link behaves:
 - **Needs both tokens.** The request must carry your bearer token and the link
   token. A request without a valid bearer token gets `401` and does **not** use the
   link up, so the same command can run again once the token is fixed.
-
-**When the download fails**, the result's `note` tells Claude what to do, so it can fix
-it or tell you right away:
-
-| curl says | Meaning | What the note says to do |
-|---|---|---|
-| `401` | No valid token found | If `claude mcp list` shows Clippy under another name, use that name instead of `clippy` and run again. Otherwise tell you to copy the token line (Settings, Connection, **Copy WSL token line**) into `~/.bashrc` on that computer and restart Claude Code |
-| Can't connect | That computer can't reach `127.0.0.1:<port>` | In WSL: turn on mirrored networking ([Connect](connect.md)). On another computer: forward the port first, for example `ssh -N -L 8765:127.0.0.1:8765 <user>@<windows-pc>` |
-| `404` | The link was used or expired | Ask for a new link |
 - **Made at once.** Clippy saves the attachment through Outlook when the link is
   made, not when it is downloaded. The download then works even if Outlook closes
   or gets busy, and Outlook problems show up as normal tool errors instead of a
@@ -623,6 +617,15 @@ it or tell you right away:
   [Security](security.md#attachment-download-links).
 - The download is `GET` only (other methods get `405`) and the whole file is
   always sent.
+
+**When the download fails**, the result's `note` tells Claude what to do, so it can fix
+it or tell you right away:
+
+| curl says | Meaning | What the note says to do |
+|---|---|---|
+| `401` | Neither the token in Claude Code's config nor `CLIPPY_TOKEN` was accepted | If `claude mcp list` shows the server with the URL `http://127.0.0.1:<port>/mcp` under a name other than `clippy`, use that name and run again. Otherwise tell you to copy the token line (Settings, Connection, **Copy WSL token line**) into `~/.bashrc` on that computer and restart Claude Code |
+| Can't connect | That computer can't reach `127.0.0.1:<port>` | In WSL: turn on mirrored networking ([Connect](connect.md)). On another computer: forward the port first, for example `ssh -N -L 8765:127.0.0.1:8765 <user>@<windows-pc>` |
+| `404` | The link was used or expired | Ask for a new link |
 
 #### attachment_link limits
 

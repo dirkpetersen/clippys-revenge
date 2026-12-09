@@ -108,7 +108,7 @@ public static class FileDownloadHeaders
 
 public static class LinkTexts
 {
-    public const string ToolDescription = "Makes a one-time download link for one attachment of an email and returns a curl command that saves it in the shell's current folder. Use it whenever you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or can't read Windows paths; and use it to read what an attachment says (PDF, Word, Excel and so on), because search_emails and get_message never return attachment content. Use the id from search_emails; pass filename or position when the email has more than one attachment. The link works once and expires in 10 minutes; the file content is not returned to you. The curl command finds Clippy's token by itself (Claude Code's MCP config, else CLIPPY_TOKEN); if it fails, follow the note in the result. On the user's Windows PC, get_attachment saves the file there instead.";
+    public const string ToolDescription = "Makes a one-time download link for one attachment of an email and returns a curl command that saves it in the shell's current folder. Use it whenever you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or can't read Windows paths; and use it to read what an attachment says (PDF, Word, Excel and so on), because search_emails and get_message never return attachment content. Use the id from search_emails; pass filename or position when the email has more than one attachment. The link works once and expires in 10 minutes; the file content is not returned to you. The command finds Clippy's token by itself (Claude Code's MCP config, then CLIPPY_TOKEN); if it fails, follow the note in the result. On the user's Windows PC, get_attachment saves the file there instead.";
 
     /// <summary>Shell snippet that sets t to the bearer token from the local Claude Code MCP config for "clippy"
     /// (SPEC 31.2). The token is never printed.</summary>
@@ -122,8 +122,8 @@ public static class LinkTexts
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
         var p = port.ToString(CultureInfo.InvariantCulture);
-        return "One download only; the link expires in 10 minutes. The curl command reads Clippy's token from this computer's Claude Code config (claude mcp get clippy), or else from $CLIPPY_TOKEN. " +
-               "If curl fails with 401, it found no valid token, and the link is still unused. If claude mcp list shows Clippy's server under another name, put that name in place of clippy and run the command again. " +
+        return "One download only; the link expires in 10 minutes. The command tries Clippy's token from this computer's Claude Code config (claude mcp get clippy), then $CLIPPY_TOKEN. " +
+               $"If curl fails with 401, neither was accepted, and the link is still unused. If claude mcp list shows the server with the URL http://127.0.0.1:{p}/mcp under a name other than clippy, put that name in place of clippy and run the command again. " +
                "Otherwise tell the user right away how to fix it: in the Clippy tray open Settings, Connection, press Copy WSL token line, add that line to ~/.bashrc on this computer and restart Claude Code; then ask for a new link if this one has expired. " +
                $"If curl can't connect, this computer can't reach Clippy at http://127.0.0.1:{p}: in WSL, mirrored networking must be on; on another computer, forward the port first, for example ssh -N -L {p}:127.0.0.1:{p} <user>@<windows-pc>.";
     }
@@ -169,13 +169,14 @@ public static class LinkTexts
         return $"http://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}{AttachmentLinks.FilesPath}/{token}";
     }
 
-    /// <summary>TokenFromClaudeConfig; curl -fsS -H "Authorization: Bearer ${t:-$CLIPPY_TOKEN}" -o 'shellName' 'url'
-    /// (SPEC 31.2). The real token is never passed in.</summary>
+    /// <summary>In a subshell (so t doesn't outlive it): TokenFromClaudeConfig, then curl with the config token, and on
+    /// failure with $CLIPPY_TOKEN; a 401 doesn't use up the link (SPEC 31.2). The real token is never passed in.</summary>
     public static string Curl(string shellName, string url)
     {
         CheckQuotable(shellName, nameof(shellName));
         CheckQuotable(url, nameof(url));
-        return TokenFromClaudeConfig + "; curl -fsS -H \"Authorization: Bearer ${t:-$CLIPPY_TOKEN}\" -o '" + shellName + "' '" + url + "'";
+        return "(" + TokenFromClaudeConfig + "; for k in \"$t\" \"$CLIPPY_TOKEN\"; do [ -n \"$k\" ] && curl -fsS -H \"Authorization: Bearer $k\" -o '"
+               + shellName + "' '" + url + "' && exit 0; done; exit 1)";
     }
 
     public static string FormatExpires(DateTimeOffset at, TimeZoneInfo tz)

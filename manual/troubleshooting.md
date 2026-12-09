@@ -44,12 +44,11 @@ A `401` from `curl` with no token is expected, and tells you the server is up.
 
 | What you see | Cause and fix |
 |---|---|
-| `curl` answers `401` | The command found no valid token: the shell can't run `claude`, Clippy is registered under a name other than `clippy` (`claude mcp list`), or `CLIPPY_TOKEN` is old. Claude follows the note in the result: it retries with the right server name, or asks you to press **Copy WSL token line** in **Settings, Connection**, put the line in `~/.bashrc` and restart Claude Code. The link isn't used up by a `401`. See [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads) |
-| `curl` can't connect | That computer can't reach `127.0.0.1:<port>`. In WSL, turn on mirrored networking; on another computer, forward the same port over SSH first (see [Using Clippy from another computer](connect.md#using-clippy-from-another-computer)) |
+| `curl` answers `401` | Neither token the command tried (Claude Code's config, then `CLIPPY_TOKEN`) was accepted: the shell can't run `claude`, Clippy is registered under a name other than `clippy` (`claude mcp list`), or the tokens are old. Claude follows the note in the result: it retries with the right server name, or asks you to press **Copy WSL token line** in **Settings, Connection**, put the line in `~/.bashrc` and restart Claude Code. The link isn't used up by a `401`. See [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads) |
 | Claude says it can't read the saved attachment, or asks you to copy it | It's running in WSL, a sandbox or on another computer and used `get_attachment`. Ask it to use `attachment_link`. Since the release after v0.1.5, Clippy's server instructions tell it this up front; restart Claude Code once after updating so it picks them up |
 | `curl` answers `404` | The link was already used, expired after 10 minutes, or Clippy restarted or changed port. Ask Claude for a new link |
 | `curl` answers `405` | Something other than `GET` was sent. Use the exact `curl` command from the tool result |
-| `curl: (7) Failed to connect` | Clippy isn't running, or WSL isn't in mirrored networking. See [Claude can't connect from WSL](#claude-cant-connect-from-wsl) |
+| `curl: (7) Failed to connect` | That computer can't reach `127.0.0.1:<port>`: Clippy isn't running, WSL isn't in mirrored networking (see [Claude can't connect from WSL](#claude-cant-connect-from-wsl)), or, on another computer, the port isn't forwarded (see [Using Clippy from another computer](connect.md#using-clippy-from-another-computer)) |
 | `Too many open download links (10)...` | Download or wait for open links to expire (10 minutes), then ask again |
 | `The open download links already hold 200 MB...` | Same: download the open links or wait for them to expire |
 | `Too many download links in the last 10 minutes (20). Try again in <n> min.` | Wait that many minutes |

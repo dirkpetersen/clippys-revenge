@@ -1775,7 +1775,10 @@ characters) was cut when indexed and ends with the marker line
 `[Clippy indexed only the first 2,000,000 characters of this email.]`
 (§9.2); the COM fallback is not affected by this cap.
 
-### 11.3 `get_attachment(id, filename?, position?, save_dir?)` → `{path, filename, size}`
+### 11.3 `get_attachment(id, filename?, position?, save_dir?)` → `{path, filename, size, note}`
+
+`note` (§31.3) is always `ServerGuide.WindowsPathNote`: the path is on
+the Windows PC; a client that can't read it uses `attachment_link`.
 
 Fetches the attachment live through COM. `save_dir` must pass `PathPolicy`.
 
@@ -1804,7 +1807,10 @@ alternative: a one-time download link instead of a Windows path (§24).
 `attachment_name` and `attachment_ext` also choose *which* attachments get
 saved. Files with the same name are saved as `name (2).ext`.
 
-Returns `{saved[], failed[], count}`.
+Returns `{saved[], failed[], count, note}`. `note` is `No emails matched
+the filters.`, or `<n> email(s) matched, but none had attachments to
+save. …` when nothing was eligible, or (§31.3) `ServerGuide.WindowsPathNote`
+when at least one file was saved; otherwise null.
 
 Details (M7.2): `limit` (clamped 1–200) and `offset` count **emails**, as
 in `search_emails`. An attachment is saved when it matches
@@ -7205,7 +7211,8 @@ and a separate name and description let the model pick the right one
 - Description (pinned in the M17.3 brief) says: returns a one-time link
   that expires in 10 minutes; run the `curl` command in the shell to save
   the file in the current folder; the file content is not returned to
-  you; needs `CLIPPY_TOKEN` in the shell (§24.5).
+  you; until §31, it also said the shell needs `CLIPPY_TOKEN` (§24.5).
+  The current text is in §31.2.
 - Result: `url` = `http://127.0.0.1:<Port>/files/<link token>`,
   `filename` = the attachment's original name, `size` = bytes of the
   saved copy, `expires_at` = local ISO 8601 with offset, `curl` and
@@ -10316,21 +10323,26 @@ Changes §24.1 and §24.5 (the decision that the download needs both the
 bearer token and the link token stays):
 
 - `curl` (`LinkTexts.Curl`) =
-  `t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; curl -fsS -H "Authorization: Bearer ${t:-$CLIPPY_TOKEN}" -o '<shell name>' '<url>'`.
-  The first part is `LinkTexts.TokenFromClaudeConfig`. Where Claude
+  `(t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; for k in "$t" "$CLIPPY_TOKEN"; do [ -n "$k" ] && curl -fsS -H "Authorization: Bearer $k" -o '<shell name>' '<url>' && exit 0; done; exit 1)`.
+  The `t=…` part is `LinkTexts.TokenFromClaudeConfig`. Where Claude
   Code is connected to Clippy, its MCP config holds a valid bearer token
   (otherwise the tool call wouldn't have worked), so no `CLIPPY_TOKEN`
-  setup is needed; the config token wins over a stale `CLIPPY_TOKEN`,
-  which stays the fallback for shells without `claude` or a server not
-  named `clippy`. The token is never printed, never in a tool result
-  and never in the transcript. Clippy itself reads nothing: the user's
+  setup is needed. The config token is tried first; when that `curl`
+  fails (for example 401 from a stale config entry, or another MCP
+  client), `$CLIPPY_TOKEN` is tried next. A 401 doesn't use up the link
+  (§24.3), so the second try can still succeed. Empty tokens are
+  skipped; with none, `curl` isn't run and the exit code is 1. The
+  subshell keeps `t` and `k` from outliving the command (POSIX `sh`,
+  works in bash and dash). `claude mcp get` health-checks the server,
+  so a download takes about 3 seconds longer. The token is never
+  printed, never in a tool result and never in the transcript. Clippy itself reads nothing: the user's
   shell does, from the user's own config, and only the `clippy`
   server's header (§1.10 is about Claude's own credentials and is
   unchanged).
 - `note` = `LinkTexts.Note(port)`:
-  `One download only; the link expires in 10 minutes. The curl command reads Clippy's token from this computer's Claude Code config (claude mcp get clippy), or else from $CLIPPY_TOKEN. If curl fails with 401, it found no valid token, and the link is still unused. If claude mcp list shows Clippy's server under another name, put that name in place of clippy and run the command again. Otherwise tell the user right away how to fix it: in the Clippy tray open Settings, Connection, press Copy WSL token line, add that line to ~/.bashrc on this computer and restart Claude Code; then ask for a new link if this one has expired. If curl can't connect, this computer can't reach Clippy at http://127.0.0.1:<port>: in WSL, mirrored networking must be on; on another computer, forward the port first, for example ssh -N -L <port>:127.0.0.1:<port> <user>@<windows-pc>.`
+  `One download only; the link expires in 10 minutes. The command tries Clippy's token from this computer's Claude Code config (claude mcp get clippy), then $CLIPPY_TOKEN. If curl fails with 401, neither was accepted, and the link is still unused. If claude mcp list shows the server with the URL http://127.0.0.1:<port>/mcp under a name other than clippy, put that name in place of clippy and run the command again. Otherwise tell the user right away how to fix it: in the Clippy tray open Settings, Connection, press Copy WSL token line, add that line to ~/.bashrc on this computer and restart Claude Code; then ask for a new link if this one has expired. If curl can't connect, this computer can't reach Clippy at http://127.0.0.1:<port>: in WSL, mirrored networking must be on; on another computer, forward the port first, for example ssh -N -L <port>:127.0.0.1:<port> <user>@<windows-pc>.`
 - Description (`LinkTexts.ToolDescription`), exactly:
-  `Makes a one-time download link for one attachment of an email and returns a curl command that saves it in the shell's current folder. Use it whenever you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or can't read Windows paths; and use it to read what an attachment says (PDF, Word, Excel and so on), because search_emails and get_message never return attachment content. Use the id from search_emails; pass filename or position when the email has more than one attachment. The link works once and expires in 10 minutes; the file content is not returned to you. The curl command finds Clippy's token by itself (Claude Code's MCP config, else CLIPPY_TOKEN); if it fails, follow the note in the result. On the user's Windows PC, get_attachment saves the file there instead.`
+  `Makes a one-time download link for one attachment of an email and returns a curl command that saves it in the shell's current folder. Use it whenever you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or can't read Windows paths; and use it to read what an attachment says (PDF, Word, Excel and so on), because search_emails and get_message never return attachment content. Use the id from search_emails; pass filename or position when the email has more than one attachment. The link works once and expires in 10 minutes; the file content is not returned to you. The command finds Clippy's token by itself (Claude Code's MCP config, then CLIPPY_TOKEN); if it fails, follow the note in the result. On the user's Windows PC, get_attachment saves the file there instead.`
 - The link URL stays `http://127.0.0.1:<Port>/files/<token>`; another
   computer reaches it through a same-port forward, as `/mcp`.
 
@@ -10354,9 +10366,13 @@ bearer token and the link token stays):
 - `LinkTexts.Curl`, `TokenFromClaudeConfig`, `Note(port)` (port range
   checked) and `ToolDescription` pinned; the result's `curl` contains
   no token.
-- POSIX only (skipped on Windows): the token snippet run by `/bin/bash`
-  with a fake `claude` on `PATH` yields the config token (also with CRLF
-  output), prefers it over a stale `CLIPPY_TOKEN`, and without `claude`
-  falls back to `CLIPPY_TOKEN`; nothing else is printed.
+- POSIX only (skipped on Windows): the whole command, run by
+  `/bin/bash` and `/bin/sh` with a fake `claude` and a fake `curl` (which
+  records each token and accepts one) on `PATH`: config token used (also
+  with CRLF output) and a stale `CLIPPY_TOKEN` not tried; a stale config
+  token falls back to `CLIPPY_TOKEN`; no `claude` uses `CLIPPY_TOKEN`; no
+  token anywhere runs no `curl` and exits 1; a refused config token with
+  no `CLIPPY_TOKEN` exits 1; nothing is printed and `t` is unset
+  afterwards.
 - `get_attachment` and a successful `save_attachments` carry
   `WindowsPathNote`.
