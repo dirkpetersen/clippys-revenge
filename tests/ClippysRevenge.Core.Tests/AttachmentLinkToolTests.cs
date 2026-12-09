@@ -47,8 +47,8 @@ public sealed class AttachmentLinkToolTests : IDisposable
         Assert.Equal("report.pdf", r.FileName);
         Assert.Equal(5, r.Size);
         Assert.Equal(LinkTexts.FormatExpires(ManualTimeProvider.T0 + TimeSpan.FromMinutes(10), Tz), r.ExpiresAt);
-        Assert.Equal("curl -fsS -H \"Authorization: Bearer $CLIPPY_TOKEN\" -o 'report.pdf' '" + r.Url + "'", r.Curl);
-        Assert.Equal(LinkTexts.Note, r.Note);
+        Assert.Equal(LinkTexts.Curl("report.pdf", r.Url), r.Curl);
+        Assert.Equal(LinkTexts.Note(8765), r.Note);
         Assert.Equal(1, links.OpenCount);
 
         var call = Assert.Single(_saver.Calls);

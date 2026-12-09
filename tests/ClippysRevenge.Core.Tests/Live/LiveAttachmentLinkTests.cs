@@ -111,7 +111,7 @@ public sealed class LiveAttachmentLinkTests(LiveOutlook fx)
                     "The curl command is not the pinned one.");
                 Assert.True(r.Curl.Contains("$CLIPPY_TOKEN", StringComparison.Ordinal), "The curl command lacks $CLIPPY_TOKEN.");
                 Assert.False(r.Curl.Contains(bearer, StringComparison.Ordinal), "The curl command contains the bearer token.");
-                Assert.True(r.Note == LinkTexts.Note, "The note is not the pinned one.");
+                Assert.True(r.Note == LinkTexts.Note(port), "The note is not the pinned one.");
                 var expires = DateTimeOffset.ParseExact(r.ExpiresAt, "yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
                 Assert.True(before + AttachmentLinks.LinkLifetime - TimeSpan.FromSeconds(1) <= expires
                             && expires <= after + AttachmentLinks.LinkLifetime + TimeSpan.FromSeconds(1),

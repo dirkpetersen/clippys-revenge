@@ -477,8 +477,11 @@ Files are never overwritten: a duplicate name becomes `name (2).ext`.
 
 ### get_attachment
 
-Saves one attachment of an email to disk and returns its path, file name and
-size.
+Saves one attachment of an email on your Windows PC and returns its Windows path,
+file name, size and a `note`: `Saved on the user's Windows PC. If you can't open this
+path (WSL, container or sandbox, another computer), call attachment_link with the same
+id and filename instead.` When Claude Code runs in WSL, a sandbox or on another
+computer, it uses [`attachment_link`](#attachment_link) instead.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -505,10 +508,11 @@ An attached email that has no file name is listed as `<subject>.msg` (or
 ### save_attachments
 
 Finds emails with the same filters as `search_emails` and saves their attachments
-into one folder. `attachment_name` and `attachment_ext` also choose which
+into one folder on your Windows PC. `attachment_name` and `attachment_ext` also choose which
 attachments are saved. Inline images are skipped unless `include_inline` is true.
-Returns `saved[]`, `failed[]`, `count` (number saved) and a `note` when nothing
-matched or nothing was eligible. Each `saved` entry has `id`, `mailbox`, `position`,
+Returns `saved[]`, `failed[]`, `count` (number saved) and a `note`: when files were
+saved, the same Windows-path note as `get_attachment` (use `attachment_link` if the
+paths can't be read), otherwise why nothing was saved. Each `saved` entry has `id`, `mailbox`, `position`,
 `filename`, `path` and `size`; each `failed` entry has `id`, `mailbox`, `position`,
 `filename` and `error`. One failure doesn't stop the rest, except when Outlook
 closes or stops responding: then every attachment not yet saved is listed in
@@ -526,9 +530,15 @@ Inline attachments are skipped unless include_inline is true.`
 
 ### attachment_link
 
-Makes a **one-time download link** for one attachment of an email. Use it when Claude
-Code runs in WSL (or any other shell) and should get the attachment as a real file in
-its own working folder, without you copying it over from the Windows side.
+Makes a **one-time download link** for one attachment of an email. Claude uses it
+whenever it doesn't run on your Windows PC (WSL, a container or sandbox, another
+computer) or can't read Windows paths, and whenever it needs to read what an
+attachment says (PDF, Word, Excel), because search results and `get_message` never
+contain attachment content. The file lands as a real file in Claude's own working
+folder, without you copying it over from the Windows side.
+
+Clippy tells every client this up front: its MCP server instructions say to use
+`attachment_link` in those cases right away, without asking you first.
 
 | Tool | Where the file goes | Result |
 |---|---|---|
@@ -541,9 +551,11 @@ shell downloads the file. Nothing about the attachment's content is indexed or p
 into the conversation. `get_attachment` is unchanged and stays the right tool when
 you want the file on the Windows side.
 
-**Setup needed once:** the shell must have `CLIPPY_TOKEN` set, because the download
-needs your auth token as well as the link. See
-[Set CLIPPY_TOKEN in WSL](connect.md#set-clippy_token-for-downloads).
+**No setup needed with Claude Code.** The download needs your auth token as well as
+the link. The `curl` command reads the token from Claude Code's own MCP config on that
+computer (`claude mcp get clippy`), which already has it if Claude can call Clippy at
+all. `CLIPPY_TOKEN` is the fallback, for shells without `claude` or a server not named
+`clippy`. See [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads).
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -566,15 +578,17 @@ Result:
 | `size` | Size in bytes of the copy Clippy made |
 | `expires_at` | When the link stops working: 10 minutes after it was made, in your local time with the offset, for example `2026-11-15T14:35:00+01:00` |
 | `curl` | The command to run in the shell (below) |
-| `note` | `One download only. If curl answers 401, CLIPPY_TOKEN isn't set in this shell: ask the user to copy the auth token from the Clippy tray menu and add export CLIPPY_TOKEN=<token> to ~/.bashrc.` |
+| `note` | What to do if the download fails (below) |
 
 The `curl` command has this shape:
 
 ```bash
-curl -fsS -H "Authorization: Bearer $CLIPPY_TOKEN" -o 'Q3 report.pdf' 'http://127.0.0.1:8765/files/<link token>'
+t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; curl -fsS -H "Authorization: Bearer ${t:-$CLIPPY_TOKEN}" -o 'Q3 report.pdf' 'http://127.0.0.1:8765/files/<link token>'
 ```
 
-The real token is never in the result: the shell fills in `$CLIPPY_TOKEN` itself. The
+The real token is never in the result or the conversation: the shell looks it up
+itself, from Claude Code's config first and `$CLIPPY_TOKEN` second, and never prints
+it. The
 file name in the command is made safe to put in single quotes: characters Windows
 doesn't allow in file names and every `'` become `_`, and a leading `-` or `.` is
 replaced by `_`, so the name can never be taken for an option or be a hidden file. The file is saved with that name in the folder where the command runs,
@@ -586,9 +600,18 @@ How the link behaves:
 - **One download only.** The first successful request uses the link up. Running the
   same command again gives `404`.
 - **Expires after 10 minutes.** After that the link is gone, even if never used.
-- **Needs both tokens.** The request must carry your bearer token (`$CLIPPY_TOKEN`)
-  and the link token. A request without the bearer token gets `401` and does **not**
-  use the link up.
+- **Needs both tokens.** The request must carry your bearer token and the link
+  token. A request without a valid bearer token gets `401` and does **not** use the
+  link up, so the same command can run again once the token is fixed.
+
+**When the download fails**, the result's `note` tells Claude what to do, so it can fix
+it or tell you right away:
+
+| curl says | Meaning | What the note says to do |
+|---|---|---|
+| `401` | No valid token found | If `claude mcp list` shows Clippy under another name, use that name instead of `clippy` and run again. Otherwise tell you to copy the token line (Settings, Connection, **Copy WSL token line**) into `~/.bashrc` on that computer and restart Claude Code |
+| Can't connect | That computer can't reach `127.0.0.1:<port>` | In WSL: turn on mirrored networking ([Connect](connect.md)). On another computer: forward the port first, for example `ssh -N -L 8765:127.0.0.1:8765 <user>@<windows-pc>` |
+| `404` | The link was used or expired | Ask for a new link |
 - **Made at once.** Clippy saves the attachment through Outlook when the link is
   made, not when it is downloaded. The download then works even if Outlook closes
   or gets busy, and Outlook problems show up as normal tool errors instead of a

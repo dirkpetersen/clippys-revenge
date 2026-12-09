@@ -44,7 +44,9 @@ A `401` from `curl` with no token is expected, and tells you the server is up.
 
 | What you see | Cause and fix |
 |---|---|
-| `curl` answers `401` | `CLIPPY_TOKEN` isn't set in that shell, or it is an old token. Press **Copy WSL token line** in **Settings, Connection**, put the line in `~/.bashrc` in WSL and run `source ~/.bashrc`. The link isn't used up by a `401`. See [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads) |
+| `curl` answers `401` | The command found no valid token: the shell can't run `claude`, Clippy is registered under a name other than `clippy` (`claude mcp list`), or `CLIPPY_TOKEN` is old. Claude follows the note in the result: it retries with the right server name, or asks you to press **Copy WSL token line** in **Settings, Connection**, put the line in `~/.bashrc` and restart Claude Code. The link isn't used up by a `401`. See [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads) |
+| `curl` can't connect | That computer can't reach `127.0.0.1:<port>`. In WSL, turn on mirrored networking; on another computer, forward the same port over SSH first (see [Using Clippy from another computer](connect.md#using-clippy-from-another-computer)) |
+| Claude says it can't read the saved attachment, or asks you to copy it | It's running in WSL, a sandbox or on another computer and used `get_attachment`. Ask it to use `attachment_link`. Since the release after v0.1.5, Clippy's server instructions tell it this up front; restart Claude Code once after updating so it picks them up |
 | `curl` answers `404` | The link was already used, expired after 10 minutes, or Clippy restarted or changed port. Ask Claude for a new link |
 | `curl` answers `405` | Something other than `GET` was sent. Use the exact `curl` command from the tool result |
 | `curl: (7) Failed to connect` | Clippy isn't running, or WSL isn't in mirrored networking. See [Claude can't connect from WSL](#claude-cant-connect-from-wsl) |

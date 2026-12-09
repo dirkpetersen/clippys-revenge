@@ -397,8 +397,11 @@ pass, then deletes it. That folder is normally empty.
 
 ## How do I get an attachment into WSL?
 
-Ask Claude Code to fetch it. It uses `attachment_link` and runs the `curl` command it
-gets back. You need `CLIPPY_TOKEN` set in WSL once: see
+Ask Claude Code to fetch it, or just to read it ("what does the PDF in Evan's email
+say?"). It uses `attachment_link` and runs the `curl` command it gets back; Clippy's
+server instructions tell it to do that on its own in WSL, a sandbox or on another
+computer. With Claude Code there's nothing to set up: the command reads the token from
+Claude Code's config. If it ever answers `401`, Claude tells you how to fix it; see
 [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads).
 
 ## curl says 401 when Claude downloads an attachment

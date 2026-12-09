@@ -108,8 +108,25 @@ public static class FileDownloadHeaders
 
 public static class LinkTexts
 {
-    public const string Note = "One download only. If curl answers 401, CLIPPY_TOKEN isn't set in this shell: ask the user to copy the auth token from the Clippy tray menu and add export CLIPPY_TOKEN=<token> to ~/.bashrc.";
-    public const string ToolDescription = "Makes a one-time download link for one attachment of an email, for use from WSL or another shell. Use the id from search_emails; pass filename or position when the email has more than one attachment. Run the returned curl command in the shell: it saves the file in the current folder. The link works once and expires in 10 minutes. The file content is not returned to you. The shell needs CLIPPY_TOKEN set (see note in the result). To save the file on the Windows side instead, use get_attachment.";
+    public const string ToolDescription = "Makes a one-time download link for one attachment of an email and returns a curl command that saves it in the shell's current folder. Use it whenever you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or can't read Windows paths; and use it to read what an attachment says (PDF, Word, Excel and so on), because search_emails and get_message never return attachment content. Use the id from search_emails; pass filename or position when the email has more than one attachment. The link works once and expires in 10 minutes; the file content is not returned to you. The curl command finds Clippy's token by itself (Claude Code's MCP config, else CLIPPY_TOKEN); if it fails, follow the note in the result. On the user's Windows PC, get_attachment saves the file there instead.";
+
+    /// <summary>Shell snippet that sets t to the bearer token from the local Claude Code MCP config for "clippy"
+    /// (SPEC 31.2). The token is never printed.</summary>
+    public const string TokenFromClaudeConfig =
+        "t=\"$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\\r' | head -n 1)\"";
+
+    /// <summary>The attachment_link result note (SPEC 31.2): one use, where the token comes from, and what to do on
+    /// a 401 or when curl can't connect.</summary>
+    public static string Note(int port)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
+        var p = port.ToString(CultureInfo.InvariantCulture);
+        return "One download only; the link expires in 10 minutes. The curl command reads Clippy's token from this computer's Claude Code config (claude mcp get clippy), or else from $CLIPPY_TOKEN. " +
+               "If curl fails with 401, it found no valid token, and the link is still unused. If claude mcp list shows Clippy's server under another name, put that name in place of clippy and run the command again. " +
+               "Otherwise tell the user right away how to fix it: in the Clippy tray open Settings, Connection, press Copy WSL token line, add that line to ~/.bashrc on this computer and restart Claude Code; then ask for a new link if this one has expired. " +
+               $"If curl can't connect, this computer can't reach Clippy at http://127.0.0.1:{p}: in WSL, mirrored networking must be on; on another computer, forward the port first, for example ssh -N -L {p}:127.0.0.1:{p} <user>@<windows-pc>.";
+    }
     public const string MaskedWslTokenLine = "export CLIPPY_TOKEN=••••••••";
     public const string FolderUnusable = "Clippy can't use its private download folder. Use get_attachment instead.";
     public const string TooManyOpen = "Too many open download links (10). Download them or wait until they expire (10 minutes), then try again.";
@@ -152,12 +169,13 @@ public static class LinkTexts
         return $"http://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}{AttachmentLinks.FilesPath}/{token}";
     }
 
-    /// <summary>curl -fsS -H "Authorization: Bearer $CLIPPY_TOKEN" -o 'shellName' 'url'. The real token is never passed in.</summary>
+    /// <summary>TokenFromClaudeConfig; curl -fsS -H "Authorization: Bearer ${t:-$CLIPPY_TOKEN}" -o 'shellName' 'url'
+    /// (SPEC 31.2). The real token is never passed in.</summary>
     public static string Curl(string shellName, string url)
     {
         CheckQuotable(shellName, nameof(shellName));
         CheckQuotable(url, nameof(url));
-        return "curl -fsS -H \"Authorization: Bearer $CLIPPY_TOKEN\" -o '" + shellName + "' '" + url + "'";
+        return TokenFromClaudeConfig + "; curl -fsS -H \"Authorization: Bearer ${t:-$CLIPPY_TOKEN}\" -o '" + shellName + "' '" + url + "'";
     }
 
     public static string FormatExpires(DateTimeOffset at, TimeZoneInfo tz)
@@ -196,7 +214,7 @@ public sealed record AttachmentLinkResult(
             link.Size,
             LinkTexts.FormatExpires(link.ExpiresAt, tz),
             LinkTexts.Curl(LinkFileName.ForShell(link.FileName), url),
-            LinkTexts.Note);
+            LinkTexts.Note(port));
     }
 
     public override string ToString() => nameof(AttachmentLinkResult);

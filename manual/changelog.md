@@ -5,6 +5,18 @@ The full list of releases, with downloads, is on
 
 ## Unreleased
 
+- **Claude finds attachments on its own, also from WSL or another computer.** Clippy
+  now sends MCP server instructions: in WSL, a sandbox or on another computer, Claude
+  uses `attachment_link` right away instead of saving to Windows folders it can't
+  read, and it knows it can download a PDF, Word or Excel attachment to read it.
+  `get_attachment`, `save_attachments` and `get_message` point to it too.
+- **Download links need no token setup with Claude Code.** The `curl` command reads
+  Clippy's token from Claude Code's own config (`claude mcp get clippy`);
+  `CLIPPY_TOKEN` is only the fallback. When a download fails, the result says what to
+  do: a different server name or the token line for `401`, mirrored networking or an
+  SSH port forward when the computer can't connect. See
+  [attachment_link](tools.md#attachment_link).
+
 - **Teams integration.** A new companion in
   [`integrations/teams`](https://github.com/dirkpetersen/clippys-revenge/tree/main/integrations/teams)
   forwards your Teams chats into a **Teams** folder in Outlook (a Power Automate flow in

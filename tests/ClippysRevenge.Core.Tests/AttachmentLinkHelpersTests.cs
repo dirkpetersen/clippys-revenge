@@ -122,7 +122,8 @@ public sealed class AttachmentLinkHelpersTests
     [Fact]
     public void Curl_QuotesAndValidates()
     {
-        Assert.Equal("curl -fsS -H \"Authorization: Bearer $CLIPPY_TOKEN\" -o 'report.pdf' 'http://x/y'", LinkTexts.Curl("report.pdf", "http://x/y"));
+        Assert.Equal(LinkTexts.TokenFromClaudeConfig + "; curl -fsS -H \"Authorization: Bearer ${t:-$CLIPPY_TOKEN}\" -o 'report.pdf' 'http://x/y'", LinkTexts.Curl("report.pdf", "http://x/y"));
+        Assert.Equal("t=\"$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\\r' | head -n 1)\"", LinkTexts.TokenFromClaudeConfig);
         Assert.Throws<ArgumentException>(() => LinkTexts.Curl("it's.pdf", "http://x/y"));
         Assert.Throws<ArgumentException>(() => LinkTexts.Curl("", "http://x/y"));
         Assert.Throws<ArgumentException>(() => LinkTexts.Curl("a.pdf", "http://x/'y"));
@@ -132,7 +133,14 @@ public sealed class AttachmentLinkHelpersTests
     [Fact]
     public void PinnedTexts()
     {
-        Assert.Equal("One download only. If curl answers 401, CLIPPY_TOKEN isn't set in this shell: ask the user to copy the auth token from the Clippy tray menu and add export CLIPPY_TOKEN=<token> to ~/.bashrc.", LinkTexts.Note);
+        Assert.Equal(
+            "One download only; the link expires in 10 minutes. The curl command reads Clippy's token from this computer's Claude Code config (claude mcp get clippy), or else from $CLIPPY_TOKEN. " +
+            "If curl fails with 401, it found no valid token, and the link is still unused. If claude mcp list shows Clippy's server under another name, put that name in place of clippy and run the command again. " +
+            "Otherwise tell the user right away how to fix it: in the Clippy tray open Settings, Connection, press Copy WSL token line, add that line to ~/.bashrc on this computer and restart Claude Code; then ask for a new link if this one has expired. " +
+            "If curl can't connect, this computer can't reach Clippy at http://127.0.0.1:9123: in WSL, mirrored networking must be on; on another computer, forward the port first, for example ssh -N -L 9123:127.0.0.1:9123 <user>@<windows-pc>.",
+            LinkTexts.Note(9123));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LinkTexts.Note(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LinkTexts.Note(65536));
         Assert.Equal("Clippy can't use its private download folder. Use get_attachment instead.", LinkTexts.FolderUnusable);
         Assert.Equal("Too many open download links (10). Download them or wait until they expire (10 minutes), then try again.", LinkTexts.TooManyOpen);
         Assert.Equal("The open download links already hold 200 MB. Download them or wait until they expire, then try again.", LinkTexts.TooManyBytes);
@@ -160,9 +168,11 @@ public sealed class AttachmentLinkHelpersTests
         Assert.Equal("it's.pdf", r.FileName);
         Assert.Equal(3, r.Size);
         Assert.Equal("2026-06-15T04:10:00-08:00", r.ExpiresAt);
-        Assert.Equal("curl -fsS -H \"Authorization: Bearer $CLIPPY_TOKEN\" -o 'it_s.pdf' '" + url + "'", r.Curl);
-        Assert.Equal(LinkTexts.Note, r.Note);
+        Assert.Equal(LinkTexts.Curl("it_s.pdf", url), r.Curl);
+        Assert.EndsWith("-o 'it_s.pdf' '" + url + "'", r.Curl);
+        Assert.Equal(LinkTexts.Note(8765), r.Note);
         Assert.Contains("$CLIPPY_TOKEN", r.Curl);
+        Assert.Contains("claude mcp get clippy", r.Curl);
 
         var names = JsonDocument.Parse(JsonSerializer.Serialize(r)).RootElement.EnumerateObject().Select(p => p.Name);
         Assert.Equal(["url", "filename", "size", "expires_at", "curl", "note"], names);
@@ -205,9 +215,64 @@ public sealed class AttachmentLinkHelpersTests
     [Fact]
     public void ToolDescription_IsPinned()
     {
-        Assert.Equal("Makes a one-time download link for one attachment of an email, for use from WSL or another shell. Use the id from search_emails; pass filename or position when the email has more than one attachment. Run the returned curl command in the shell: it saves the file in the current folder. The link works once and expires in 10 minutes. The file content is not returned to you. The shell needs CLIPPY_TOKEN set (see note in the result). To save the file on the Windows side instead, use get_attachment.",
+        Assert.Equal("Makes a one-time download link for one attachment of an email and returns a curl command that saves it in the shell's current folder. Use it whenever you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or can't read Windows paths; and use it to read what an attachment says (PDF, Word, Excel and so on), because search_emails and get_message never return attachment content. Use the id from search_emails; pass filename or position when the email has more than one attachment. The link works once and expires in 10 minutes; the file content is not returned to you. The curl command finds Clippy's token by itself (Claude Code's MCP config, else CLIPPY_TOKEN); if it fails, follow the note in the result. On the user's Windows PC, get_attachment saves the file there instead.",
             LinkTexts.ToolDescription);
-        foreach (var part in new[] { "10 minutes", "curl", "CLIPPY_TOKEN", "get_attachment", "once" })
+        foreach (var part in new[] { "10 minutes", "curl", "CLIPPY_TOKEN", "get_attachment", "once", "WSL", "another computer", "attachment content" })
             Assert.Contains(part, LinkTexts.ToolDescription);
+    }
+
+    // ---- Remote clients (SPEC 31) ----
+
+    [Fact]
+    public void ServerInstructions_PointRemoteClientsToAttachmentLink()
+    {
+        foreach (var part in new[] { "Windows PC", "WSL", "another computer", "attachment_link", "without asking", "get_attachment", "never contain attachment content", "never sends" })
+            Assert.Contains(part, ServerGuide.Instructions);
+        Assert.Contains("attachment_link", ServerGuide.WindowsPathNote);
+    }
+
+    /// <summary>Runs the token part of the curl command in a real bash with a fake claude on PATH (SPEC 31.2).</summary>
+    [Theory]
+    [InlineData(true, "\r\n", "")]          // claude prints the header (CRLF, as claude.exe under Git Bash)
+    [InlineData(true, "\n", "stale-env")]   // the config token wins over a stale CLIPPY_TOKEN
+    [InlineData(false, "\n", "env-tok")]    // no claude: falls back to CLIPPY_TOKEN
+    public void CurlTokenSnippet_FindsTheToken(bool withClaude, string eol, string env)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "needs a POSIX bash");
+        var dir = Directory.CreateTempSubdirectory("clippy-tok-").FullName;
+        try
+        {
+            const string configToken = "Abc123_-xyz";
+            if (withClaude)
+            {
+                var fake = Path.Combine(dir, "claude");
+                var output = string.Join(eol, "clippy:", "  Type: http", "  URL: http://127.0.0.1:8765/mcp", "  Headers:",
+                    "    Authorization: Bearer " + configToken, "");
+                var data = Path.Combine(dir, "mcp-get.txt");
+                File.WriteAllText(data, output);
+                File.WriteAllText(fake, "#!/bin/sh\ncat '" + data + "'\n");
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            var psi = new System.Diagnostics.ProcessStartInfo("/bin/bash")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(LinkTexts.TokenFromClaudeConfig + "; printf '[%s]' \"${t:-$CLIPPY_TOKEN}\"");
+            // Only the fake dir plus the basic tools, so a real claude on this machine can't interfere.
+            psi.Environment["PATH"] = dir + ":/usr/bin:/bin";
+            psi.Environment["CLIPPY_TOKEN"] = env;
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var stdout = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(10_000);
+            var expected = withClaude ? configToken : env;
+            Assert.Equal("[" + expected + "]", stdout);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 }

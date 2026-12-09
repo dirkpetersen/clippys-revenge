@@ -200,6 +200,7 @@ public class AttachmentExportTests : IDisposable
         Assert.Equal("E1", _saver.Calls[0].Id);
         Assert.Equal(Path.GetFullPath(P("att")), _saver.Calls[0].Dir);
         Assert.Equal(Path.Combine(Path.GetFullPath(P("att")), "a.pdf"), r.Path);
+        Assert.Equal(ServerGuide.WindowsPathNote, r.Note); // SPEC 31.3
         Assert.Equal("a.pdf", r.FileName);
         Assert.Equal(1, r.Size);
         var r2 = await export.GetAsync("E1", "a.pdf", null, null, TestContext.Current.CancellationToken);
@@ -233,7 +234,7 @@ public class AttachmentExportTests : IDisposable
         Assert.Equal(["A", "B"], _saver.Calls.Select(c => c.Id).ToArray());
         Assert.Equal(2, r.Count);
         Assert.Empty(r.Failed);
-        Assert.Null(r.Note);
+        Assert.Equal(ServerGuide.WindowsPathNote, r.Note); // SPEC 31.3
         Assert.Equal([("A", 1, "r.pdf"), ("B", 1, "r.pdf")], r.Saved.Select(s => (s.Id, s.Position, s.FileName)).ToArray());
         Assert.All(r.Saved, s => Assert.Equal("", s.Mailbox));
         Assert.EndsWith("r.pdf", r.Saved[0].Path);

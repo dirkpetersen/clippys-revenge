@@ -35,7 +35,7 @@ see [Only in settings.json](#only-in-settingsjson).
 | **Test connection** | | | Sends a request without the token (expects `401`) and one with it (expects an MCP answer) and shows `✓ Connection works: …` or `✗` and the reason. It tests the running server, not unsaved changes: while a port or token change is pending, it says `Testing the running server. Press Apply first to test your changes.` See [Troubleshooting](troubleshooting.md#test-connection-messages) |
 | **From WSL** | | | The `.wslconfig` snippet for [WSL](connect.md#from-wsl) and a `curl` line to check it |
 | WSL token line | | | A read-only line, `export CLIPPY_TOKEN=••••••••`, with the token masked until you press **Show** for the auth token. For [attachment download links](tools.md#attachment_link) from WSL |
-| **Copy WSL token line** | | | Copies `export CLIPPY_TOKEN=<token>` (the real token, even while the line is masked). Add it to `~/.bashrc` in WSL. After **Regenerate**, copy it again. See [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads) |
+| **Copy WSL token line** | | | Copies `export CLIPPY_TOKEN=<token>` (the real token, even while the line is masked). Only needed when a download answers `401`, because download links normally read the token from Claude Code's config. Add it to `~/.bashrc` in WSL. After **Regenerate**, copy it again. See [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads) |
 
 ## Index
 

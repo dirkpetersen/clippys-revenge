@@ -242,6 +242,7 @@ public partial class McpHttpHostTests
         await using var f = await Started();
         await using var c = await Client(f.Port);
         Assert.Equal("clippy", c.ServerInfo?.Name);
+        Assert.Equal(ServerGuide.Instructions, c.ServerInstructions); // SPEC 31.1
         var names = (await c.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken)).Select(t => t.Name).OrderBy(n => n).ToArray();
         Assert.Equal(["echo_test", "fail_test", "wait_test"], names);
     }
