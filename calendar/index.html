@@ -1,0 +1,1676 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Your classic Outlook as a local MCP server for Claude Code. No cloud, no Graph, no OAuth.">
+      
+      
+      
+        <link rel="canonical" href="https://dirkpetersen.github.io/clippys-revenge/calendar/">
+      
+      
+      
+        <link rel="prev" href="../indexing/">
+      
+      
+        <link rel="next" href="../ai-drafts/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/logo.svg">
+      <meta name="generator" content="zensical-0.1.1">
+    
+    
+      
+        <title>Calendar and meetings - Clippy's Revenge</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.ebb7f775.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="Clippy&#x27;s Revenge" class="md-header__button md-logo" aria-label="Clippy's Revenge" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="Clippy's Revenge">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Clippy's Revenge
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Calendar and meetings
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun-moon" viewBox="0 0 24 24"><path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/dirkpetersen/clippys-revenge" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    dirkpetersen/clippys-revenge
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="./.." class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../install/" class="md-tabs__link">
+          
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../tools/" class="md-tabs__link">
+          
+  
+  Use
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../security/" class="md-tabs__link">
+          
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="Clippy&#x27;s Revenge" class="md-nav__button md-logo" aria-label="Clippy's Revenge" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="Clippy's Revenge">
+
+    </a>
+    Clippy's Revenge
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/dirkpetersen/clippys-revenge" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    dirkpetersen/clippys-revenge
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Get started
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Get started
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../connect/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Connect Claude Code
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../updates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Updates
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Use
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Use
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tools reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tray/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tray menu
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Settings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../activity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Activity window
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../indexing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Indexing and search
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Calendar and meetings
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Calendar and meetings
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#listing-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Listing events
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#finding-a-free-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Finding a free time
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#time-zones-of-people-outside-your-organization" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Time zones of people outside your organization
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Time zones of people outside your organization">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#where-the-zones-come-from" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Where the zones come from
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choosing-the-zone-yourself" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Choosing the zone yourself
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#meeting-drafts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Meeting drafts
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Meeting drafts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#invite-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Invite mode
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-category" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The category
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#draft-invites-in-the-tray" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Draft invites in the tray
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-badge-on-the-tray-icon" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The badge on the tray icon
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-note-in-drafts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The note in Drafts
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ai-drafts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI drafts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../teams/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Teams integration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security model
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Troubleshooting
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  FAQ
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#listing-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Listing events
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#finding-a-free-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Finding a free time
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#time-zones-of-people-outside-your-organization" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Time zones of people outside your organization
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Time zones of people outside your organization">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#where-the-zones-come-from" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Where the zones come from
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choosing-the-zone-yourself" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Choosing the zone yourself
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#meeting-drafts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Meeting drafts
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Meeting drafts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#invite-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Invite mode
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-category" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The category
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#draft-invites-in-the-tray" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Draft invites in the tray
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-badge-on-the-tray-icon" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The badge on the tray icon
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-note-in-drafts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The note in Drafts
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="calendar-and-meetings">Calendar and meetings<a class="headerlink" href="#calendar-and-meetings" title="Permanent link">&para;</a></h1>
+<p>Three tools work with your calendar: <a href="../tools/#list_events"><code>list_events</code></a>,
+<a href="../tools/#find_free_times"><code>find_free_times</code></a> and
+<a href="../tools/#create_meeting_draft"><code>create_meeting_draft</code></a>. They read Outlook live, so
+Outlook must be running. Clippy never sends anything: a meeting is saved unsent and you
+send it from Outlook.</p>
+<h2 id="listing-events">Listing events<a class="headerlink" href="#listing-events" title="Permanent link">&para;</a></h2>
+<p><code>list_events</code> returns events in a window, with recurring events expanded, at most
+500, sorted by start. Without arguments it covers 7 days from today 00:00 (<code>days</code>
+can be 1 to 366, or Claude passes <code>start</code> and <code>end</code>). Each event has its id, subject, start, end, all-day flag, location, organizer, whether it recurs and
+its busy status. Pass <code>mailbox</code> to read a <a href="../indexing/#shared-mailboxes">shared mailbox's</a>
+calendar. It only reads; nothing is changed.</p>
+<h2 id="finding-a-free-time">Finding a free time<a class="headerlink" href="#finding-a-free-time" title="Permanent link">&para;</a></h2>
+<p><code>find_free_times</code> reads Outlook free/busy for you and the attendees, combines it
+with your working hours, and suggests the first free blocks that are long enough.
+Nothing is booked.</p>
+<p>A typical flow:</p>
+<ol>
+<li>You paste a list of attendees, as copied from an Outlook address line.</li>
+<li>Claude calls <code>find_free_times</code> and shows suggestions such as
+   <code>1. Tue 10/15 1-3 PT</code>.</li>
+<li>You say "book number 2". Claude passes that suggestion's <code>start</code> and <code>end</code> to
+   <code>create_meeting_draft</code>.</li>
+</ol>
+<p>Things to know:</p>
+<ul>
+<li>People whose free/busy can't be read, such as people outside your Exchange
+  organization, are listed as unknown and ignored. Check with them yourself.</li>
+<li>Working hours, business-days-only, the time-zone label and whether tentative
+  counts as busy come from <a href="../settings/#scheduling">Settings, Scheduling</a>. Claude can
+  override the hours and business days per call.</li>
+<li>Suggestions are whole free blocks, in local time. They are ranked: times right
+  before or after your own meetings, or at the start or end of your working day,
+  come first (within 15 minutes of a meeting, on the same day), then times next to
+  tentative meetings, then the rest, each group in date order. Free/busy can't tell a
+  meeting from other busy time, so "next to a meeting" means "next to busy time". Each
+  suggestion's <code>adjacent</code> says <code>busy</code>, <code>day_edge</code>, <code>tentative</code> or <code>none</code>. If your own
+  calendar isn't checked (<code>include_me</code> off, or your free/busy can't be read), no time
+  is ranked above another.</li>
+<li>At most 50 attendees, and at most 60 days ahead.</li>
+<li>The tool offers free time from now on, with no extra lead time. AI drafts add a
+  lead time of their own; see <a href="../ai-drafts/#meeting-times">AI drafts</a>.</li>
+<li>Besides the blocks, the result has <strong>offers</strong> of exactly the meeting length and an
+  <code>offer_text</code> with one option per line, ready to paste into an email. For people
+  outside your organization, each line also shows the time in their time zones; see
+  <a href="#time-zones-of-people-outside-your-organization">Time zones of people outside your organization</a>.
+  See <a href="../tools/#find_free_times"><code>find_free_times</code></a>.</li>
+<li>Clippy's <a href="../ai-drafts/#meeting-times">AI drafts</a> use the same offers when an email
+  asks for a meeting.</li>
+</ul>
+<h2 id="time-zones-of-people-outside-your-organization">Time zones of people outside your organization<a class="headerlink" href="#time-zones-of-people-outside-your-organization" title="Permanent link">&para;</a></h2>
+<p>When a recipient is outside your organization, Clippy looks up their time zone itself
+and shows each option in it, next to your own time. People inside your organization
+get no extra zone. An address counts as inside when it is your own address, the
+shared mailbox's address, or when it has the same domain as yours (or a subdomain of
+it), unless your own address is at a mail provider such as <code>gmail.com</code>: then everyone
+but you counts as outside.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>1. Tue 12/2  10:00–11:00 PT  (13:00–14:00 ET, 19:00–20:00 CET)
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>2. Tue 12/2  17:00–18:00 PT  (Wed 10:00–11:00 JST)
+</code></pre></div>
+<ul>
+<li><strong>Up to 3 extra zones per line</strong>, in order from west to east. A zone with the same
+  UTC offset as yours, or as a zone already shown, is left out. Zones you ask for
+  with <code>time_zones</code> or <code>offer_cet</code> come first, then the zone shared by most
+  recipients.</li>
+<li><strong>Labels.</strong> Zones with a well-known short name show it: <code>PT</code>, <code>MT</code>, <code>CT</code>, <code>ET</code>,
+  <code>AT</code>, <code>NT</code>, <code>AKT</code>, <code>HT</code>, <code>UK</code>, <code>WET</code>, <code>CET</code>, <code>EET</code>, <code>MSK</code>, <code>TRT</code>, <code>GST</code>, <code>IST</code>, <code>PKT</code>,
+  <code>SGT</code>, <code>HKT</code>, <code>JST</code>, <code>KST</code>, <code>AET</code>, <code>AWST</code>, <code>NZT</code>, <code>BRT</code>, <code>ART</code>, <code>SAST</code>, <code>WAT</code> and <code>EAT</code>.
+  The label doesn't change with the season, so Central European time stays <code>CET</code> in
+  summer. Other zones show their offset, such as <code>UTC+8</code> (China) or <code>UTC+5:30</code>.
+  When the time falls on a different day in that zone, the line shows the day name,
+  as in <code>Wed 10:00–11:00 JST</code>.</li>
+<li><strong>Office hours of everyone.</strong> An option is in office hours when, in every shown
+  zone, it starts at 08:00 or later and ends by 18:00 on the same day. Those options
+  come first. If there aren't enough, the others follow in a second list, numbered
+  on from the first. Its heading is <code>Outside European office hours:</code> when every
+  shown zone is in Europe, and <code>Outside office hours in some time zones:</code>
+  otherwise. This comes before everything else: a recipient is never offered a time
+  outside their office hours just to reach a second day.</li>
+<li><strong>Spread over days.</strong> When any recipient is outside your organization, the options
+  are spread over at least two days when your calendar allows, with at most half of
+  them (rounded up) on any one day: 3 of 5, 2 of 3 or 4. If only one day has free
+  time, the rest come from that day. Meetings with people inside your organization
+  are not spread.</li>
+<li><strong>Next to your meetings first.</strong> Within those rules, times right before or after
+  your meetings, or at the start or end of your working day, come before the others.
+  The start and end are your working hours for the search.</li>
+</ul>
+<h3 id="where-the-zones-come-from">Where the zones come from<a class="headerlink" href="#where-the-zones-come-from" title="Permanent link">&para;</a></h3>
+<p>Clippy never asks an online service where a domain is, because that would send the
+domains of your contacts out. A zone comes from the first of these that knows:</p>
+<ol>
+<li><strong>You.</strong> A zone you set with
+   <a href="../tools/#set_domain_time_zone"><code>set_domain_time_zone</code></a>.</li>
+<li><strong>Mail you received.</strong> The time zone offset at the end of the <code>Date</code> header of mail
+   from that domain that is already in your index, for example <code>-0800</code>. Clippy
+   reads it from the mail when you ask for times (never while it syncs): at most 6
+   emails per domain and 12 per request, spread over different months so that both
+   summer and winter time are seen. It needs at least 3 usable offsets, and a zone
+   that fits at least 80 % of them: <code>-0800</code> in January and <code>-0700</code> in July give
+   <code>America/Los_Angeles</code>. Mail from a mail provider such as <code>gmail.com</code> teaches
+   nothing, because those addresses are used all over the world. Once a domain has
+   8 usable offsets, or 24 emails have been looked at, Clippy stops reading more.</li>
+<li><strong>The country in the address.</strong> A built-in table for domains such as <code>.de</code>,
+   <code>.jp</code>, <code>.co.uk</code> or <code>.in</code>. Only countries where nearly everyone lives in one time
+   zone are in it. Domains such as <code>.com</code>, <code>.us</code>, <code>.ca</code>, <code>.au</code>, <code>.ru</code> and <code>.io</code> give no zone.</li>
+<li><strong>None.</strong> The line then has no extra zone for that person.</li>
+</ol>
+<p>What is stored: for each email, the domain, the offset in minutes and the date, in your
+own index only (shared mailboxes' indexes never get any). Never the header text, an
+address or a subject. The tools can't read these tables, and they go away with the
+email when it ages out or the index is rebuilt. A zone you set yourself stays until
+you clear it or <strong>Rebuild index…</strong> deletes your own index, so after a rebuild you
+set it again.</p>
+<p>Known limits:</p>
+<ul>
+<li>Offset <code>+0000</code> is ignored, because mail servers (Microsoft 365 often) stamp UTC
+  whatever the sender's zone. UK, Irish, Portuguese and Icelandic domains get their
+  zone from the country table instead.</li>
+<li>Mail from inside your own Exchange organization has no such header and teaches
+  nothing.</li>
+<li>A sender's mail program can write any offset.</li>
+<li>A company with offices in several zones gets the zone most of its mail shows, or
+  none.</li>
+<li>If all the mail seen is from summer, <code>America/Los_Angeles</code> can't be told from
+  <code>America/Phoenix</code>; Clippy picks Los Angeles.</li>
+<li>A domain you have no mail from gets only the country table.</li>
+</ul>
+<h3 id="choosing-the-zone-yourself">Choosing the zone yourself<a class="headerlink" href="#choosing-the-zone-yourself" title="Permanent link">&para;</a></h3>
+<ul>
+<li>For one request, ask Claude to pass <code>time_zones</code>, for example "ET", "Asia/Tokyo" or
+  "UTC+5:30" (up to 3, separated by <code>,</code> or <code>;</code>).</li>
+<li>To fix a wrong zone for good, tell Claude, for example "Clippy has the wrong time
+  zone for example.org, it's Tokyo". Claude calls
+  <a href="../tools/#set_domain_time_zone"><code>set_domain_time_zone</code></a>. Give an empty zone to
+  forget it again.</li>
+<li>For someone in Europe whose zone Clippy doesn't know, Claude sets <code>offer_cet</code>.</li>
+<li><code>recipient_zones</code> in the result says what Clippy found for each outside recipient
+  and where it came from: <code>user</code>, <code>headers</code>, <code>tld</code> or <code>none</code>.</li>
+</ul>
+<h2 id="meeting-drafts">Meeting drafts<a class="headerlink" href="#meeting-drafts" title="Permanent link">&para;</a></h2>
+<p><code>create_meeting_draft</code> saves a meeting in your calendar <strong>without sending it</strong>.
+Clippy never sends anything, neither mail nor meetings. Outlook's object model can't
+add a Teams or Zoom link, so you add the link yourself and send the invite from
+Outlook.</p>
+<p>The workflow:</p>
+<ol>
+<li>You ask Claude Code to book a time, for example "make the invite for option 2".
+   Claude calls <code>create_meeting_draft</code> with the attendees, subject, start and end.</li>
+<li>The meeting is saved <strong>unsent</strong> in your calendar with the orange category
+   <strong>Clippy draft invite</strong>.</li>
+<li>If the invite answers an email, Claude passes <code>reply_to_id</code> and Clippy also saves
+   a <a href="#the-note-in-drafts">note in Drafts</a>.</li>
+<li>The tray icon shows a <a href="../tray/#attention-badge">yellow badge</a> with the number of
+   draft invites, and the tray menu has <strong>Draft invites (n)</strong>.</li>
+<li>You open the meeting from that list, or from your calendar. Add the Zoom or Teams
+   link and click <strong>Send</strong> in Outlook.</li>
+<li>Within a few minutes Clippy sees that the invite has gone out and removes its
+   category. Any other category you set stays, and the badge count goes down.</li>
+</ol>
+<p>Before anything is created, every recipient must resolve in Outlook, and a
+<code>reply_to_id</code> must name an email Clippy can find. If either check fails, nothing is
+created and Claude is told which recipients or which id to fix.</p>
+<h3 id="invite-mode">Invite mode<a class="headerlink" href="#invite-mode" title="Permanent link">&para;</a></h3>
+<p>Set it in <a href="../settings/#scheduling">Settings, Scheduling</a>, <strong>Meeting invites</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Draft only</strong> (default)</td>
+<td><code>create_meeting_draft</code> saves the meeting unsent</td>
+</tr>
+<tr>
+<td><strong>Disabled</strong></td>
+<td>The tool refuses. Claude is told to ask you to enable it</td>
+</tr>
+</tbody>
+</table>
+<p>Older versions had a <strong>Send</strong> mode with a confirmation dialog. It is gone. A saved
+<strong>Send</strong> now loads as <strong>Draft only</strong>, and the confirmation timeout is ignored.</p>
+<h3 id="the-category">The category<a class="headerlink" href="#the-category" title="Permanent link">&para;</a></h3>
+<p>Every meeting draft gets the category <strong>Clippy draft invite</strong>. If your category list
+doesn't have it yet, Clippy adds it once, in orange. It never changes a category of
+that name that you already have, and never removes it from your list.</p>
+<p>When you have sent the meeting, Clippy removes only this category and saves the
+meeting. Saving a category change doesn't send anything. If you removed the category
+yourself, Clippy changes nothing. It skips a meeting while you have it open in
+Outlook and tries again later.</p>
+<p><strong>To dismiss a meeting draft you don't want to send,</strong> remove the <strong>Clippy draft
+invite</strong> category from it. At its next check Clippy stops tracking it, and it leaves
+<strong>Draft invites</strong> and the tray badge. The meeting itself stays in your calendar
+unchanged. The check runs when you open the tray menu, and at most every 5 minutes
+after a sync.</p>
+<h3 id="draft-invites-in-the-tray">Draft invites in the tray<a class="headerlink" href="#draft-invites-in-the-tray" title="Permanent link">&para;</a></h3>
+<p><strong>Draft invites (n)</strong> is in the <a href="../tray/#tray-menu">tray menu</a> while at least one
+meeting draft is waiting, and hidden when there is none. Each line shows the day,
+time and subject, for example <code>Tue 11/18 10:00–11:00  Project kickoff</code>. Meetings in a
+shared mailbox's calendar add the mailbox name. The list is sorted by start and shows
+at most 15 lines, then a greyed <code>and &lt;n&gt; more</code>. Click a line to open the meeting in
+Outlook. Clicking only opens it; it writes nothing. After you restart Clippy, lines
+may read <code>Draft invite saved &lt;day and time&gt;</code> until the first check.</p>
+<p>Clippy checks the list when you open the menu and after sync cycles, at most every
+five minutes. A meeting you deleted is dropped from the list. A meeting that ended
+more than 30 days ago and was never sent is dropped too, but it keeps its category.
+If a meeting has gone from your calendar when you click it, a balloon says <code>That
+draft invite is no longer in your calendar.</code> and the line is removed.</p>
+<p>While Outlook isn't running, the lines are greyed out and the last line says
+<strong>Start Outlook to open them</strong>. While Outlook is not responding they are greyed out
+without that line.</p>
+<h3 id="the-badge-on-the-tray-icon">The badge on the tray icon<a class="headerlink" href="#the-badge-on-the-tray-icon" title="Permanent link">&para;</a></h3>
+<p>While draft invites are waiting, a small yellow badge with their number sits in the
+top-right corner of the tray icon: <code>1</code> to <code>9</code>, then <code>9+</code>. The tooltip adds <code>· 2 draft
+invites need your attention</code>. The badge keeps its last count while Outlook is closed,
+because the meetings still need you, and disappears when the count reaches zero.
+See <a href="../tray/#attention-badge">the badge on the tray page</a>.</p>
+<h3 id="the-note-in-drafts">The note in Drafts<a class="headerlink" href="#the-note-in-drafts" title="Permanent link">&para;</a></h3>
+<p>When Claude passes <code>reply_to_id</code> (the <code>id</code> of the email that asked for the meeting),
+Clippy saves a reply draft to that email. The reply starts with a highlighted note:</p>
+<blockquote>
+<p>[[Draft invite saved in your calendar: Tue 10/15 10:00–11:00 PT "Project sync".
+Open it from the Clippy tray (Draft invites) or your calendar, add the Teams or
+Zoom link and send it. Delete this note before you send this reply.]]</p>
+</blockquote>
+<p>Below the note is an empty paragraph for your own text. Delete the note before you
+send the reply. If an <a href="../ai-drafts/">AI draft</a> already answers the email, it is left
+alone, and the note is a second reply draft.</p>
+<p>For a meeting in a shared mailbox's calendar the note says `in the calendar of</p>
+<address>` and `or that calendar` instead.
+
+If the note can't be saved, the meeting is still saved and the result has a
+`note_error` that says why, for example `The meeting was saved, but the note in
+Drafts couldn't be created: <reason>.`
+
+### Shared mailboxes
+
+With `mailbox`, the meeting is saved in that shared mailbox's calendar, and free/busy
+checks include that mailbox instead of yours. You need delegate or editor rights on
+that calendar; without them nothing is created and Claude is told to ask you to get
+access or to leave `mailbox` empty. The category is set on the meeting, but
+Outlook shows it without the orange color unless that mailbox's category list has it.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../indexing/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Indexing and search">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Indexing and search
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../ai-drafts/" class="md-footer__link md-footer__link--next" aria-label="Next: AI drafts">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                AI drafts
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["content.code.copy","content.tabs.link","navigation.footer","navigation.instant","navigation.sections","navigation.tabs","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.3cb411a8.min.js"></script>
+      
+    
+  </body>
+</html>
