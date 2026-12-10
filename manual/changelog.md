@@ -3,6 +3,18 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
+## v0.1.8 - 2026-12-10
+
+Meeting drafts you don't want to send can be dismissed, and the Teams forwarder deploy says when the flow is off.
+
+- **Dismiss a meeting draft by removing its category.** A meeting draft you don't want
+  to send leaves **Draft invites** and the tray badge once you remove the **Clippy
+  draft invite** category from it. Before, it stayed listed until it was sent,
+  cancelled or deleted. See [The category](calendar.md#the-category).
+- **Teams forwarder deploy checks that the flow is on.** Power Automate can import the
+  forwarder switched off without an error; the deploy script now says so and how to
+  switch it on.
+
 ## v0.1.7 - 2026-12-09
 
 Claude can now attach files to drafts from WSL, a sandbox or another computer.

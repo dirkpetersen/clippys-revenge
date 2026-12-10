@@ -443,6 +443,9 @@ public sealed class DraftInvites : IDraftInviteTracker, IAttentionSource
             return new(DraftInviteAction.RemoveCategory, reason, next);
         }
 
+        // Still unsent, but the user removed Clippy's category: they have dismissed it (SPEC 22.3). Drop, no write.
+        if (!DraftInviteCategories.TryRemove(s.Categories, CategoryName, listSeparator, out _))
+            return new(DraftInviteAction.Drop, DraftInviteReason.CategoryGone);
         if (s.Details is not null && s.Details.End < nowLocal - ExpireAfterEnd)
             return new(DraftInviteAction.Drop, DraftInviteReason.Expired);
         return new(DraftInviteAction.Keep, DraftInviteReason.Unsent);

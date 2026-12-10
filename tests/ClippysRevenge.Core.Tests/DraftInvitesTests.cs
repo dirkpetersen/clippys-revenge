@@ -127,6 +127,10 @@ public sealed class DraftInvitesTests : IDisposable
         { 16, DraftInviteAction.Keep, DraftInviteReason.Unsent, null },
         { 17, DraftInviteAction.Keep, DraftInviteReason.Unsent, null },
         { 18, DraftInviteAction.RemoveCategory, DraftInviteReason.Sent, "Red" },
+        // Unsent but the user removed Clippy's category: dismissed, dropped without a write (SPEC 22.3).
+        { 19, DraftInviteAction.Drop, DraftInviteReason.CategoryGone, null },
+        { 20, DraftInviteAction.Drop, DraftInviteReason.CategoryGone, null },
+        { 21, DraftInviteAction.Drop, DraftInviteReason.CategoryGone, null },
     };
 
     private static DraftInviteSnapshot Case(int n) => n switch
@@ -149,6 +153,9 @@ public sealed class DraftInvitesTests : IDisposable
         16 => F(invited: false, details: new("S", NowLocal.AddDays(-31), NowLocal.AddDays(-30))),
         17 => F(invited: false, details: null),
         18 => F(invited: true, details: new("S", NowLocal.AddDays(-91), NowLocal.AddDays(-90))),
+        19 => F(invited: false, cats: "Red"),
+        20 => F(invited: null, cats: ""),
+        21 => F(invited: false, cats: "Red", inspector: true),
         _ => throw new ArgumentOutOfRangeException(nameof(n)),
     };
 
