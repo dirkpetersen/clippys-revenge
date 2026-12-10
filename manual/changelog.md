@@ -3,7 +3,10 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
-## Unreleased
+## v0.1.6 - 2026-12-09
+
+Claude now works with attachments from WSL or another computer without extra setup,
+Teams chats can be forwarded into Outlook, and Cancel in Settings works again.
 
 - **Claude finds attachments on its own, also from WSL or another computer.** Clippy
   now sends MCP server instructions: in WSL, a sandbox or on another computer, Claude
@@ -16,7 +19,6 @@ The full list of releases, with downloads, is on
   do: a different server name or the token line for `401`, mirrored networking or an
   SSH port forward when the computer can't connect. See
   [attachment_link](tools.md#attachment_link).
-
 - **Teams integration.** A new companion in
   [`integrations/teams`](https://github.com/dirkpetersen/clippys-revenge/tree/main/integrations/teams)
   forwards your Teams chats into a **Teams** folder in Outlook (a Power Automate flow in
