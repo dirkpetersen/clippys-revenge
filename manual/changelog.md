@@ -3,7 +3,9 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
-## Unreleased
+## v0.1.8 - 2026-12-10
+
+Meeting drafts you don't want to send can be dismissed, and the Teams forwarder deploy says when the flow is off.
 
 - **Dismiss a meeting draft by removing its category.** A meeting draft you don't want
   to send leaves **Draft invites** and the tray badge once you remove the **Clippy
