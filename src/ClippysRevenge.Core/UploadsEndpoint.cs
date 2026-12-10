@@ -29,6 +29,10 @@ public static class UploadsEndpoint
 
     private sealed class TooLargeException : Exception;
 
+    /// <summary>Non-ASCII names and ' + stay as typed, so attach_as can be copied from curl's output (SPEC 32.4).</summary>
+    private static readonly JsonSerializerOptions JsonOutput =
+        new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     /// <summary>Never throws (every failure becomes a status code or an aborted connection).</summary>
     internal static async Task HandleAsync(HttpContext context, UploadLinks? uploads, ActivityHub hub,
         TimeProvider time, ILogger? logger)
@@ -108,7 +112,7 @@ public static class UploadsEndpoint
                 return;
             }
 
-            var body = JsonSerializer.Serialize(new UploadedFile(target, link.FileName, size)) + "\n";
+            var body = JsonSerializer.Serialize(new UploadedFile(target, link.FileName, size), JsonOutput) + "\n";
             response.StatusCode = StatusCodes.Status201Created;
             response.ContentType = "application/json; charset=utf-8";
             response.Headers.CacheControl = "no-store";
@@ -131,7 +135,8 @@ public static class UploadsEndpoint
             }
             Safe(() => hub.Event(ActivityKind.Tool, UploadFailedEvent, time.GetElapsedTime(start)));
             Safe(() => logger?.LogDebug("Attachment upload failed ({Type}).", ex.GetType().Name));
-            Fail(context, ex is IOException && !context.RequestAborted.IsCancellationRequested
+            // BadHttpRequestException (malformed or timed-out body) derives from IOException but is the client's fault.
+            Fail(context, ex is IOException and not BadHttpRequestException && !context.RequestAborted.IsCancellationRequested
                 ? StatusCodes.Status500InternalServerError
                 : StatusCodes.Status400BadRequest);
         }

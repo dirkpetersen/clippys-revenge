@@ -123,11 +123,14 @@ public sealed class UploadLinksTests : IDisposable
     }
 
     [Fact]
-    public void Remove_DropsALinkWithoutUsingTheRateWindow()
+    public void Remove_DropsTheLink_ButKeepsItsRateSlot()
     {
-        var link = _links.Create(_root, "a.txt");
-        _links.Remove(link);
-        Assert.Null(_links.TryConsume(link.Token));
+        var first = _links.Create(_root, "a.txt");
+        _links.Remove(first);
+        Assert.Null(_links.TryConsume(first.Token));
+        for (var i = 0; i < 19; i++) _links.Remove(_links.Create(_root, "a.txt"));
+        Assert.Equal(0, _links.OpenCount);
+        Assert.StartsWith("Too many upload links", Assert.Throws<McpException>(() => _links.Create(_root, "a.txt")).Message);
     }
 
     [Theory]
@@ -220,6 +223,29 @@ public sealed class UploadLinksTests : IDisposable
         Directory.CreateSymbolicLink(Path.Combine(_root, "uploads"), target);
         Assert.Equal(0, _links.CleanUpOldUploads(_root, DateTimeOffset.UtcNow));
         Assert.True(File.Exists(Path.Combine(target, "0123456789abcdef", "f.txt")));
+    }
+
+    [Fact]
+    public void Cleanup_SkipsLinkedHexFoldersAndLinkedFiles()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "symbolic links need extra rights on Windows");
+        var outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(outside);
+        var precious = Path.Combine(outside, "precious.txt");
+        File.WriteAllText(precious, "x");
+        var old = DateTime.UtcNow.AddDays(-3);
+
+        Directory.CreateDirectory(Path.Combine(_root, "uploads"));
+        Directory.CreateSymbolicLink(Path.Combine(_root, "uploads", "aaaaaaaaaaaaaaaa"), outside);
+
+        var real = Folder("bbbbbbbbbbbbbbbb", old, withFile: false);
+        File.CreateSymbolicLink(Path.Combine(real, "link.txt"), precious);
+        Directory.SetLastWriteTimeUtc(real, old);
+
+        _links.CleanUpOldUploads(_root, DateTimeOffset.UtcNow);
+
+        Assert.True(File.Exists(precious));
+        Assert.True(Directory.Exists(real));   // the linked file was left, so the folder isn't empty
     }
 
     // ---- texts and result ----

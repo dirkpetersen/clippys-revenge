@@ -10416,7 +10416,7 @@ bytes never pass through the model's context.
   nor the index, so it is listed and works when the index failed.
 - Description (`UploadTexts.ToolDescription`), exactly:
   `Makes a one-time upload link so a file from this shell can be attached to an email draft. Use it when you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or when the file isn't in an allowed folder there; never ask the user to attach a file by hand. Run the returned curl command where the file is, then pass attach_as in the attachments of create_draft or reply_draft. The link works once, takes up to 25 MB and expires in 10 minutes; the file content never passes through you. The command finds Clippy's token by itself (Claude Code's MCP config, then CLIPPY_TOKEN); if it fails, follow the note in the result.`
-- Code: Core `UploadLinkTool` (`UploadLinks.Tool.cs`), App
+- Code: Core `UploadLinkTool` (in `UploadLinks.cs`, with the store), App
   `AttachmentTools.upload_link` only forwards.
 
 ### 32.2 Link store (`UploadLinks`, Core)
@@ -10488,7 +10488,10 @@ bytes never pass through the model's context.
   - Success → **201**, `Content-Type: application/json; charset=utf-8`,
     `Cache-Control: no-store`, body
     `{"attach_as":"<path>","filename":"<name>","size":<bytes>}` plus a
-    newline.
+    newline, with relaxed JSON escaping (non-ASCII, `'` and `+` stay as
+    they are; `"` and `\` are still escaped).
+  - A malformed or timed-out request body (`BadHttpRequestException`) →
+    400; other I/O errors → 500.
 - While reading, the host holds a `Serving` scope labelled
   `attachment upload`. Activity: a `Tool` event `attachment upload` with
   the duration, or `attachment upload failed` for a failure after the
@@ -10520,7 +10523,9 @@ bytes never pass through the model's context.
   `reply_draft` adds
   `attachments are full paths in the allowed folders, or attach_as from upload_link; every path is checked before anything is created.`
 - Server instructions (§31.1) gain:
-  `To attach a file that isn't on the user's Windows PC (or not in an allowed folder there), call upload_link, run its curl command where the file is, then pass attach_as in attachments of create_draft or reply_draft. Don't ask the user to attach it by hand.`
+  `To attach a file that isn't on the user's Windows PC (or not in an allowed folder there), call upload_link, run its curl command where the file is, then pass attach_as in attachments of create_draft or reply_draft. Don't ask the user to attach it by hand. An upload link is used up once an upload starts (a 401 doesn't count); after a 413, 400 or 404, follow the note in the upload_link result.`
+  The download sentence before it now says "a failed download doesn't
+  use up the link".
 
 ### 32.6 Hard rules
 

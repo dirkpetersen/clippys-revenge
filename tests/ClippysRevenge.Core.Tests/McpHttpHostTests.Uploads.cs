@@ -73,6 +73,20 @@ public partial class McpHttpHostTests
     }
 
     [Fact]
+    public async Task Upload_Json_KeepsNamesReadable()
+    {
+        using var env = new UploadEnv();
+        await using var f = await Started(uploads: env.Uploads);
+        var link = env.Link("Bericht für Q3+Q4 'final'.xlsx");
+        using var r = await Put(f.Port, link.Token, new ByteArrayContent([1]));
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var body = await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("\"filename\":\"Bericht für Q3+Q4 'final'.xlsx\"", body);
+        using var json = JsonDocument.Parse(body);
+        Assert.Equal(link.AttachAs, json.RootElement.GetProperty("attach_as").GetString());
+    }
+
+    [Fact]
     public async Task Upload_Chunked_Works()
     {
         using var env = new UploadEnv();
