@@ -113,7 +113,7 @@ public partial class McpHttpHostTests
         public McpHttpHost Host { get; }
 
         public Fixture(Action<IMcpServerBuilder>? mcp = null, Action<IServiceCollection>? services = null,
-            AttachmentLinks? links = null, Action<ILoggingBuilder>? logging = null)
+            AttachmentLinks? links = null, Action<ILoggingBuilder>? logging = null, UploadLinks? uploads = null)
         {
             Host = new McpHttpHost(new McpHostOptions
             {
@@ -122,6 +122,7 @@ public partial class McpHttpHostTests
                 ConfigureMcp = mcp ?? (b => b.WithTools(Tools)),
                 ConfigureServices = services,
                 Links = links,
+                Uploads = uploads,
                 ConfigureLogging = logging,
             });
         }
@@ -136,9 +137,9 @@ public partial class McpHttpHostTests
     }
 
     private static async Task<Fixture> Started(Action<IMcpServerBuilder>? mcp = null, Action<IServiceCollection>? services = null,
-        AttachmentLinks? links = null, Action<ILoggingBuilder>? logging = null)
+        AttachmentLinks? links = null, Action<ILoggingBuilder>? logging = null, UploadLinks? uploads = null)
     {
-        var f = new Fixture(mcp, services, links, logging);
+        var f = new Fixture(mcp, services, links, logging, uploads);
         Assert.True(await f.Host.StartAsync(0));
         return f;
     }

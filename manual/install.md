@@ -86,6 +86,7 @@ on disk.
 | Index, logs and update state | `%LOCALAPPDATA%\ClippysRevenge\` |
 | Short-lived files: an attachment waiting for its [download link](tools.md#attachment_link) (`links\`, deleted after the download or when the link expires) and an attachment being read for an AI draft (`ai-files\`, deleted right after reading) | `%LOCALAPPDATA%\ClippysRevenge\` |
 | Saved attachments | `%USERPROFILE%\Downloads\Clippy's Revenge` |
+| Files uploaded with [`upload_link`](tools.md#upload_link) (removed after 24 hours) | `%USERPROFILE%\Downloads\Clippy's Revenge\uploads` |
 
 Your writing-style skill for [AI drafts](ai-drafts.md#your-writing-style) is stored
 under `%USERPROFILE%\.claude\skills\my-email-style`, and your

@@ -50,6 +50,27 @@ little as possible and to keep that access on your PC.
 - **No OAuth prompts.** The `401` carries no `WWW-Authenticate` header, so MCP
   clients don't start an OAuth flow.
 
+## Upload links
+
+The [`upload_link`](tools.md#upload_link) tool lets a shell send one file to your
+Windows PC so Claude can attach it to a draft. It adds one endpoint, `PUT /uploads/<link
+token>`, on the same server, with everything in [Network](#network) unchanged.
+
+- **Two secrets, one use, 10 minutes**, as for download links below: the request
+  needs your bearer token and the link token; the link is used up when an upload
+  starts; a `401` doesn't use it up.
+- **No path from the model.** Claude chooses only a file name. Clippy makes it safe
+  and puts the file into a new folder with a random name under `uploads` in your
+  attachment folder, which is always an allowed folder. The folder is checked with the
+  same [file access](#file-access) rules before anything is written.
+- **25 MB at most.** A bigger upload is refused with `413` and the partial file is
+  deleted. Any failed upload deletes what it wrote.
+- **Nothing is indexed and nothing is sent.** The file only becomes an attachment of
+  a draft you review in Outlook.
+- **Deleted after 24 hours.** Clippy removes upload folders older than a day, only
+  folders with a 16-character hex name directly in `uploads` and only the files
+  directly in them. Anything else in that folder is left alone.
+
 ## Attachment download links
 
 The [`attachment_link`](tools.md#attachment_link) tool lets a shell, usually Claude Code
@@ -100,7 +121,8 @@ loopback only, constant-time bearer check, no browsers.
   nosniff` and `Cache-Control: no-store`.
 - **Logs.** The link token is in the URL, so the web server's own request logging is
   held to Warning level, and any `/files/<token>` that still reaches a log is masked
-  as `/files/[redacted]`. Clippy's own lines name only outcomes and sizes, never the
+  as `/files/[redacted]` (and an upload's `/uploads/<token>` as
+  `/uploads/[redacted]`). Clippy's own lines name only outcomes and sizes, never the
   token, the path or the file name.
 - **Activity.** A download shows as `attachment download` or `attachment download
   failed`, with no file name. See [Activity](activity.md#tool-calls).
@@ -413,7 +435,7 @@ before you send them, and read a meeting draft before you click **Send**.
 ## Logs
 
 Logs are in `%LOCALAPPDATA%\ClippysRevenge\logs` and kept for 7 days. They contain
-tool names, counts and errors. The token, the saved API key and any `sk-ant-…` or `Bearer …` text are masked, as is the token in an attachment `/files/<token>` link, and mail bodies and search
+tool names, counts and errors. The token, the saved API key and any `sk-ant-…` or `Bearer …` text are masked, as is the token in an attachment `/files/<token>` or `/uploads/<token>` link, and mail bodies and search
 text are not logged. Activity events show subjects and counts only. The SQL of a `query_index` call and the text of a tool's error message (which can quote a search or a SQL error back to Claude) are not logged either, only the kind of error. Tool calls appear as the tool name, with counts and timings. Since 0.1.5 a tool call that
 Clippy refuses (for example a path that isn't allowed) is logged as one Information line
 `Tool <name> refused the call.` without the message, instead of an Error.

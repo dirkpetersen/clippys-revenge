@@ -98,42 +98,7 @@ public sealed class CreateDraftTool
         var subject = (args.Subject ?? "").Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ').Trim();
 
         // 4. Attachments
-        var roots = _settings.EffectiveAllowedFolders();
-        var relativeTo = !string.IsNullOrWhiteSpace(_settings.AttachmentDir) && Path.IsPathFullyQualified(_settings.AttachmentDir)
-            ? _settings.AttachmentDir
-            : null;
-        var paths = new List<string>();
-        if (args.Attachments is not null)
-        {
-            for (var n = 0; n < args.Attachments.Count; n++)
-            {
-                var i = n + 1;
-                var entry = args.Attachments[n];
-                if (string.IsNullOrWhiteSpace(entry))
-                {
-                    var folders = roots.Count == 0 ? "(none)" : string.Join("; ", roots);
-                    throw new McpException($"Attachment {i} is empty. Pass the full path of an existing file in the allowed folders: {folders}.");
-                }
-                try
-                {
-                    paths.Add(PathPolicy.Check(entry, roots, PathMode.Read, relativeTo));
-                }
-                catch (PathNotAllowedException ex)
-                {
-                    _hub.Event(ActivityKind.Blocked,
-                        $"create_draft: attachment {i} refused ({PathPolicy.Describe(ex.Reason)})", mailbox: eventMailbox);
-                    throw new McpException(ex.Message + " Nothing was created.");
-                }
-                catch (FileNotFoundException ex)
-                {
-                    throw new McpException($"Attachment {i}: {ex.Message} Nothing was created.");
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    throw new McpException($"Attachment {i} could not be checked: {ex.Message} Nothing was created.");
-                }
-            }
-        }
+        var paths = DraftAttachmentPaths.Check(args.Attachments, _settings, _hub, "create_draft", eventMailbox);
 
         // 5. Body
         var sig = _signatures.Default(SignatureKind.New);

@@ -39,6 +39,30 @@ internal sealed partial class OutlookMail
             reply.BodyFormat = Outlook.OlBodyFormat.olFormatHTML;
             reply.HTMLBody = HtmlBody.InsertAtTop(reply.HTMLBody ?? "", plan.HtmlFragment);
 
+            if (plan.AttachmentPaths is { Count: > 0 } paths)
+            {
+                Outlook.Attachments? atts = reply.Attachments;
+                try
+                {
+                    foreach (var path in paths)
+                    {
+                        Outlook.Attachment? a = null;
+                        try
+                        {
+                            a = atts.Add(path, Outlook.OlAttachmentType.olByValue);
+                        }
+                        finally
+                        {
+                            Release(a);
+                        }
+                    }
+                }
+                finally
+                {
+                    Release(atts);
+                }
+            }
+
             // Named properties survive Move, so set the marker before it.
             markerSet = TrySetDraftMarker(reply, plan.Marker);
 

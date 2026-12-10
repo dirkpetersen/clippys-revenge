@@ -34,6 +34,8 @@ next week when the five of us are free".
 - **Attachments into WSL.** `attachment_link` gives Claude a one-time download link
   that works once and for 10 minutes, so an attachment lands straight in the folder
   where Claude Code works. See [`attachment_link`](tools.md#attachment_link).
+  The reverse works too: [`upload_link`](tools.md#upload_link) lets Claude attach a
+  file from WSL or another computer to a draft.
 - **Count and analyze.** `email_stats` counts mail by sender, recipient, their
   domains, folder, month, week, weekday or hour, and `query_index` runs a read-only
   `SELECT` over the index. They return counts and names, not mail text.

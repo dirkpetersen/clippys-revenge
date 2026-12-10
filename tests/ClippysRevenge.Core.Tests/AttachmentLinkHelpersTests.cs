@@ -245,6 +245,12 @@ public sealed class AttachmentLinkHelpersTests
         string expectedTries, int expectedExit)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "needs a POSIX shell");
+        // The download command and the upload command (SPEC 32.3) share the token loop.
+        foreach (var command in new[]
+                 {
+                     LinkTexts.Curl("a.pdf", "http://127.0.0.1:8765/files/x"),
+                     UploadTexts.Curl("a.pdf", "http://127.0.0.1:8765/uploads/x"),
+                 })
         foreach (var shell in new[] { "/bin/bash", "/bin/sh" })
         {
             var dir = Directory.CreateTempSubdirectory("clippy-tok-").FullName;
@@ -266,7 +272,7 @@ public sealed class AttachmentLinkHelpersTests
                 var psi = new System.Diagnostics.ProcessStartInfo(shell) { RedirectStandardOutput = true, RedirectStandardError = true };
                 psi.ArgumentList.Add("-c");
                 // The command, then its exit code, then whether t leaked out of the subshell.
-                psi.ArgumentList.Add(LinkTexts.Curl("a.pdf", "http://127.0.0.1:8765/files/x") + "; printf '%s[%s]' \"$?\" \"$t\"");
+                psi.ArgumentList.Add(command + "; printf '%s[%s]' \"$?\" \"$t\"");
                 psi.Environment["PATH"] = dir + ":/usr/bin:/bin"; // a real claude or curl can't interfere
                 psi.Environment["CLIPPY_TOKEN"] = env;
                 using var p = System.Diagnostics.Process.Start(psi)!;

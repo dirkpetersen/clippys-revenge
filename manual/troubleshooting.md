@@ -59,6 +59,18 @@ A `401` from `curl` with no token is expected, and tells you the server is up.
 A failed or interrupted download shows as `attachment download failed` in
 [Activity](activity.md#tool-calls). More: [`attachment_link`](tools.md#attachment_link).
 
+## Attaching a file from WSL or another computer fails (`upload_link`)
+
+| What you see | Cause and fix |
+|---|---|
+| Claude asks you to attach a file by hand | It didn't use `upload_link`. Ask it to. Clippy's server instructions tell it this; restart Claude Code once after updating so it picks them up |
+| `curl` answers `401`, or can't connect | The same causes and fixes as for [downloads](#attachment-download-fails-attachment_link) |
+| `curl` answers `413` | The file is over 25 MB. Attach it in Outlook yourself |
+| `curl` answers `400` | The file was empty |
+| `curl` answers `404` | The link was used (an upload started), expired after 10 minutes, or Clippy restarted. Ask for a new link |
+| `curl` answers `500` | Clippy couldn't create the upload folder in your attachment folder. Check that the folder exists and isn't a junction or symlink |
+| `Path '...' is not allowed` from `create_draft` or `reply_draft` | The path isn't the `attach_as` from the upload, or the attachment folder changed in between. Upload again |
+
 ## Claude can't connect from WSL
 
 - Check `%USERPROFILE%\.wslconfig` has `networkingMode=mirrored` under `[wsl2]`.

@@ -5,7 +5,7 @@ using ModelContextProtocol.Server;
 namespace ClippysRevenge.App;
 
 [McpServerToolType]
-internal sealed class AttachmentTools(Optional<AttachmentExport> exports, Optional<AttachmentLinkTool> links)
+internal sealed class AttachmentTools(Optional<AttachmentExport> exports, Optional<AttachmentLinkTool> links, UploadLinkTool uploads)
 {
     [McpServerTool(Name = "get_attachment")]
     [Description("Saves one attachment of an email on the user's Windows PC and returns its Windows path. If you work in WSL, a container or sandbox, or on another computer, or can't read that path, use attachment_link instead. Use the id from search_emails. Pass filename or position when the email has more than one attachment. save_dir defaults to the user's attachment folder; relative paths go under it; it must be inside an allowed folder.")]
@@ -68,4 +68,10 @@ internal sealed class AttachmentTools(Optional<AttachmentExport> exports, Option
         [Description("1-based position of the attachment in the email's attachments list.")] int? position = null,
         CancellationToken cancellationToken = default) =>
         links.Required().CreateAsync(id, filename, position, cancellationToken);
+
+    [McpServerTool(Name = "upload_link", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description(UploadTexts.ToolDescription)]
+    public UploadLinkResult UploadLink(
+        [Description("Name for the attachment, like report.xlsx. Only the file name is used, not a folder.")] string filename) =>
+        uploads.Create(filename);
 }

@@ -38,6 +38,9 @@ public static partial class LogRedactor
     [GeneratedRegex(@"(?i)/files/[A-Za-z0-9_-]{20,}")]
     private static partial Regex FilesLinkRegex();
 
+    [GeneratedRegex(@"(?i)/uploads/[A-Za-z0-9_-]{20,}")]
+    private static partial Regex UploadsLinkRegex();
+
     public static string Redact(string text, IEnumerable<string?> secrets)
     {
         foreach (var s in secrets)
@@ -49,7 +52,8 @@ public static partial class LogRedactor
         }
         text = AnthropicKeyRegex().Replace(text, Mask);
         text = BearerRegex().Replace(text, "Bearer " + Mask);
-        return FilesLinkRegex().Replace(text, "/files/" + Mask);
+        text = FilesLinkRegex().Replace(text, "/files/" + Mask);
+        return UploadsLinkRegex().Replace(text, "/uploads/" + Mask);
     }
 }
 

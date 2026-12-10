@@ -31,6 +31,10 @@ public sealed class McpHostOptions
     /// <summary>The one-time download link store (SPEC 24.4). The app passes its single instance (M17.3); it outlives
     /// host restarts and is never disposed or cleared by the host. Null = every GET /files/{token} answers 404.</summary>
     public AttachmentLinks? Links { get; init; }
+
+    /// <summary>The one-time upload link store (SPEC 32.4), the app's single instance; never cleared by the host.
+    /// Null = every PUT /uploads/{token} answers 404.</summary>
+    public UploadLinks? Uploads { get; init; }
 }
 
 public sealed class McpHttpHost : IAsyncDisposable
@@ -349,6 +353,8 @@ public sealed class McpHttpHost : IAsyncDisposable
         app.MapMcp(McpPath);
         FilesEndpoint.Map(app, _options.Links, hub, time,
             app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(FilesEndpoint)));
+        UploadsEndpoint.Map(app, _options.Uploads, hub, time,
+            app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(UploadsEndpoint)));
         return app;
     }
 

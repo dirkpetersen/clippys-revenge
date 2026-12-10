@@ -161,6 +161,17 @@ public sealed class RollingFileLoggerTests : IDisposable
     }
 
     [Fact]
+    public void Redact_UploadLinks()
+    {
+        var tok = AttachmentLinks.NewToken();
+        Assert.Equal("PUT /uploads/[redacted] HTTP/1.1", LogRedactor.Redact("PUT /uploads/" + tok + " HTTP/1.1", []));
+        Assert.Equal("/uploads/[redacted]", LogRedactor.Redact("/UPLOADS/" + tok, []));
+        var n19 = "/uploads/" + new string('a', 19);
+        Assert.Equal(n19, LogRedactor.Redact(n19, []));
+        Assert.Equal("/files/[redacted] /uploads/[redacted]", LogRedactor.Redact("/files/" + tok + " /uploads/" + tok, []));
+    }
+
+    [Fact]
     public void FilesLinkToken_IsMaskedInFile()
     {
         var tok = AttachmentLinks.NewToken();
