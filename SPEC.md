@@ -6365,7 +6365,11 @@ Replaces `send_meeting_invite` (§11.9). `ReadOnly = false`,
      `PidLidFInvited` (`http://schemas.microsoft.com/mapi/id/{00062002-0000-0000-C000-000000000046}/8229000B`,
      true once the request has been sent).
   3. Unsent (`FInvited` false or missing and `MeetingStatus = olMeeting`)
-     → keep; it is listed. `FInvited` true is always *sent*; otherwise
+     → keep; it is listed. Exception (2026-12-10, user request): an
+     unsent meeting whose `Clippy draft invite` category the user
+     removed is **dismissed**: drop from tracking, no write (reason
+     `CategoryGone`), checked before the 30-day expiry, also while it is
+     open in an Inspector. `FInvited` true is always *sent*; otherwise
      any `MeetingStatus` other than `olMeeting` counts as no longer a
      draft (5 and 7 are *cancelled*, every other value, including 0
      `olNonMeeting` after the user removed all attendees, is *not a

@@ -198,6 +198,12 @@ meeting. Saving a category change doesn't send anything. If you removed the cate
 yourself, Clippy changes nothing. It skips a meeting while you have it open in
 Outlook and tries again later.
 
+**To dismiss a meeting draft you don't want to send,** remove the **Clippy draft
+invite** category from it. At its next check Clippy stops tracking it, and it leaves
+**Draft invites** and the tray badge. The meeting itself stays in your calendar
+unchanged. The check runs when you open the tray menu, and at most every 5 minutes
+after a sync.
+
 ### Draft invites in the tray
 
 **Draft invites (n)** is in the [tray menu](tray.md#tray-menu) while at least one

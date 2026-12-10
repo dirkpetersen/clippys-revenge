@@ -206,7 +206,21 @@ $settingsObj = [ordered]@{
 $importOut = Invoke-Pac solution import --path $ZipPath --settings-file $Settings --activate-plugins --force-overwrite @envArgs
 $flowErr = $importOut | Where-Object { $_ -match 'error|BadRequest' }
 if ($flowErr) { throw "Import reported a flow error:`n$($flowErr -join "`n")" }
-Write-Ok 'Solution TeamsChatForwarder imported, flows activated'
+Write-Ok 'Solution TeamsChatForwarder imported'
+
+# The import can leave the forwarder switched off (Draft) without reporting an error, for example when its
+# Teams trigger can't be registered. Check its real state and say how to switch it on.
+$fetch = "<fetch><entity name='workflow'><attribute name='statecode'/><filter>" +
+         "<condition attribute='workflowid' operator='eq' value='fe0138de-5621-476b-9664-786507bd3061'/>" +
+         "</filter></entity></fetch>"
+$stateOut = Invoke-Pac env fetch --xml $fetch @envArgs
+if ($stateOut -match '\bActivated\b') {
+  Write-Ok 'Teams chat forwarder is on'
+} else {
+  Write-Note 'The Teams chat forwarder is still OFF (Draft): Power Automate did not switch it on during import.'
+  Write-Note 'Switch it on by hand: https://make.powerautomate.com > Solutions > TeamsChatForwarder >'
+  Write-Note "'Teams chat forwarder' > Turn on. If that fails, the message there says why (often the Teams connection)."
+}
 
 # ---------------------------------------------------------------------------------------------
 if ($SkipOutlookRule) {
