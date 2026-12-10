@@ -161,6 +161,9 @@ src/ClippysRevenge.Core/        net10.0: no Windows, no COM, testable on Linux/W
                             (§24.1–§24.5, M17)
     AttachmentLinks.Tool.cs IAttachmentLinkSaver, AttachmentLinkTool (the attachment_link orchestration) (§24.1, M17.3)
     FilesEndpoint.cs        the GET /files/{token} handler, mapped by McpHttpHost (§24.4, M17.2)
+    UploadLinks.cs          UploadLinks store, UploadTexts, UploadLinkResult, UploadLinkTool (upload_link) (§32)
+    UploadsEndpoint.cs      the PUT /uploads/{token} handler, mapped by McpHttpHost (§32.4)
+    DraftAttachmentPaths.cs the attachment path check shared by create_draft and reply_draft (§32.5)
     SearchArgs.cs           tool args -> SearchFilter
     Signatures.cs           default signature: name source -> %APPDATA%\Microsoft\Signatures\<name>.htm, decoded
     DraftBody.cs            draft HTML fragment: new text + signature body
@@ -520,7 +523,9 @@ host:
   (when set, at least 8 characters) and anything matching
   `sk-ant-[A-Za-z0-9_-]+` become `[redacted]` the same way (M11.1),
   and `/files/<20+ token chars>` becomes `/files/[redacted]` (M17;
-  `/files/[A-Za-z0-9_-]{20,}`, matched case-insensitively, §24.4).
+  `/files/[A-Za-z0-9_-]{20,}`, matched case-insensitively, §24.4), and
+  `/uploads/<20+ token chars>` likewise becomes `/uploads/[redacted]`
+  (§32.4).
   Callers still never log the token, mail bodies, search text, prompts or
   model output (§19.11).
 - COM calls over 5 s are logged by name and duration only (§4).
@@ -1842,7 +1847,9 @@ result's `mailbox` is `""` for the own mailbox. The draft carries the
 a refused path records `Blocked`
 `create_draft: attachment <n> refused (<reason>)`, without the path.
 
-### 11.6 `reply_draft(id, body, reply_all=false, html=false, mailbox?)` → `{id, subject, mailbox, signature_added}`
+### 11.6 `reply_draft(id, body, reply_all=false, html=false, mailbox?, attachments[]?)` → `{id, subject, mailbox, signature_added}`
+
+From §32.5, `attachments` work as in `create_draft` (§11.5).
 
 The subject goes through `ReplySubject.Normalize`, so it starts with
 `Re:: `. The body is placed above the quoted original (§8, draft bodies).
@@ -2617,7 +2624,8 @@ only in the own mailbox. The exact text is in the M23.3 brief.
 - **Download links (M17, §24).** The same host also serves
   `GET /files/<link token>` for one-time attachment downloads, behind the
   same `BearerAuth` (token and `Origin` rules) and on the same loopback
-  binding. It is the only route besides `/mcp`.
+  binding. Besides `/mcp`, the only other route is `PUT /uploads/<link
+  token>` for one-time uploads (§32.4), behind the same checks.
 
 ## 14. Startup and install
 
@@ -10376,3 +10384,170 @@ bearer token and the link token stays):
   afterwards.
 - `get_attachment` and a successful `save_attachments` carry
   `WindowsPathNote`.
+
+## 32. One-time upload links (`upload_link`) and attachments on replies
+
+Added 2026-12-09 at the user's request. Problem seen: Claude Code on a
+remote Linux box (or in a sandbox) wrote a spreadsheet for a reply, but
+couldn't attach it: `create_draft` only takes files that already sit in
+an allowed folder on the user's Windows PC, `reply_draft` took no
+attachments at all, and nothing in Clippy could carry a file to the PC.
+This is the reverse of `attachment_link` (§24, §31): the tool returns a
+one-time link, the client's shell uploads the file with `curl`, and the
+bytes never pass through the model's context.
+
+### 32.1 The tool: `upload_link(filename)` → `{url, filename, attach_as, max_bytes, expires_at, curl, note}`
+
+- `filename` (required): the name the attachment gets. Only the last
+  segment after `/` or `\` is used, then `FileNames.SafeFileName`
+  (never empty). Blank → `filename is required: the name of the file to upload, like report.xlsx.`
+- Result: `url` = `http://127.0.0.1:<Port>/uploads/<link token>`;
+  `filename` = the safe name; `attach_as` = the Windows path the file
+  will have, `<AttachmentDir>\uploads\<16 lower-case hex>\<filename>`
+  (the hex folder is random per link, so names never collide);
+  `max_bytes` = 26214400; `expires_at` = local ISO 8601 with offset;
+  `curl` and `note` as in §32.3.
+- `AttachmentDir` (§5.1) blank or not fully qualified →
+  `Clippy's attachment folder isn't set. Set it in the Clippy tray under Settings, then try again.`
+- Port unusable → the link is removed and the tool fails with
+  `Clippy's server isn't running, so it can't make an upload link. Try again in a moment.`
+- Annotations: `ReadOnly = false`, `Destructive = false`,
+  `Idempotent = false`, `OpenWorld = false`. It needs neither Outlook
+  nor the index, so it is listed and works when the index failed.
+- Description (`UploadTexts.ToolDescription`), exactly:
+  `Makes a one-time upload link so a file from this shell can be attached to an email draft. Use it when you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or when the file isn't in an allowed folder there; never ask the user to attach a file by hand. Run the returned curl command where the file is, then pass attach_as in the attachments of create_draft or reply_draft. The link works once, takes up to 25 MB and expires in 10 minutes; the file content never passes through you. The command finds Clippy's token by itself (Claude Code's MCP config, then CLIPPY_TOKEN); if it fails, follow the note in the result.`
+- Code: Core `UploadLinkTool` (`UploadLinks.Tool.cs`), App
+  `AttachmentTools.upload_link` only forwards.
+
+### 32.2 Link store (`UploadLinks`, Core)
+
+- Token: as §24.3 (`AttachmentLinks.NewToken`, 43 characters). Never
+  logged, never in Activity.
+- Each link: token, root (`AttachmentDir` when the link was made),
+  folder (`<root>\uploads\<hex>`), file name, `attach_as`, `expires_at`
+  = created + **10 minutes**. Memory only.
+- **Single use**: the upload handler removes the link atomically before
+  it reads a byte. A request rejected by `BearerAuth` (401) never reaches
+  the store, so it doesn't use the link up; any later failure does.
+- Limits: at most **10** unexpired links open, at most **20** created
+  per rolling 10 minutes (counts creations; clearing doesn't reset it).
+  Texts:
+  `Too many open upload links (10). Use them or wait until they expire (10 minutes), then try again.`,
+  `Too many upload links in the last 10 minutes (20). Try again in <n> min.`
+  (`<n>` as §24.3).
+- Port change, host restart and app exit clear the links (as §24.3).
+  Uploaded files are kept: a draft may still need them.
+- **Cleanup of old uploads.** Outlook copies a file into the draft when
+  it is attached, so an upload is needed only until the draft exists.
+  At start-up and then at most once an hour (on the 60-second sweep),
+  Clippy deletes upload folders older than **24 hours** (the folder's last write time, which the upload
+  sets; creation time can't be set or read reliably on Linux, where Core
+  tests run)
+  under the current `<AttachmentDir>\uploads`. Only folders whose name
+  matches `^[0-9a-f]{16}$` and that aren't junctions or symbolic links
+  are touched; in them only files directly inside (not links) are
+  deleted with `File.Delete`, then the folder with `Directory.Delete`
+  (not recursive) when it is empty. Anything else in `uploads` is left
+  alone. Failures are logged at Warning with the exception type only and
+  retried at the next run. `uploads` itself is never deleted.
+
+### 32.3 `curl` and `note`
+
+- `curl` (`UploadTexts.Curl(shellName, url)`) uses the same token
+  search as §31.2, with `-T` instead of `-o`:
+  `(t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; for k in "$t" "$CLIPPY_TOKEN"; do [ -n "$k" ] && curl -fsS -H "Authorization: Bearer $k" -T '<shell name>' '<url>' && exit 0; done; exit 1)`.
+  `<shell name>` = `LinkFileName.ForShell(filename)` (§24.5). On
+  success `curl` prints the endpoint's JSON (§32.4).
+- `note` = `UploadTexts.Note(port, shellName)`:
+  `Run the command in the folder that holds the file, or put the file's path in place of '<shell name>' after -T. When it prints attach_as, pass that path in attachments of create_draft or reply_draft. One upload only, up to 25 MB; the link expires in 10 minutes. ` +
+  the token and connection sentences of §31.2's note, from
+  `The command tries Clippy's token` to the end, with "the link is
+  still unused" unchanged, then
+  ` If curl fails with 413, the file is over 25 MB; with 404, the link was already used or has expired: ask for a new one.`
+  (`LinkTexts.Note` and `UploadTexts.Note` share those sentences;
+  `LinkTexts.Note`'s text doesn't change.)
+
+### 32.4 The endpoint: `PUT /uploads/{token}` (`UploadsEndpoint`, Core)
+
+- Mapped once on the existing host after `UseBearerAuth()` (loopback,
+  constant-time bearer check, `Origin` rejected, as §24.4). Store passed
+  as `McpHostOptions.Uploads` (null → every request 404).
+- Methods other than PUT → 405, empty body, `Allow: PUT`.
+- Malformed, unknown, expired or used token → 404, empty body.
+- After the link is consumed:
+  - `Content-Length` above 26214400 → 413, nothing written.
+  - The request's body size limit (`IHttpMaxRequestBodySizeFeature`,
+    when not read-only) is set to 26214400; reading past it, or a
+    counted body past it (chunked uploads), → 413.
+  - The folder is made with `PathPolicy.Check(folder, [root], Write)`;
+    a refusal or I/O error → 500, empty body.
+  - The body is streamed into `attach_as` (`FileMode.CreateNew`,
+    `FileShare.None`). An empty body → 400. Any failure (too big, empty,
+    read or write error, client abort) deletes the partial file (and the
+    folder if empty) before answering; an aborted client gets no answer.
+  - Success → **201**, `Content-Type: application/json; charset=utf-8`,
+    `Cache-Control: no-store`, body
+    `{"attach_as":"<path>","filename":"<name>","size":<bytes>}` plus a
+    newline.
+- While reading, the host holds a `Serving` scope labelled
+  `attachment upload`. Activity: a `Tool` event `attachment upload` with
+  the duration, or `attachment upload failed` for a failure after the
+  link was consumed. 401/404/405 record nothing.
+- Logs (Debug, category `ClippysRevenge.Core.UploadsEndpoint`), never
+  the token, path or file name:
+  `Attachment upload completed (<n> bytes).`,
+  `Attachment upload refused (<status code>).`,
+  `Attachment upload failed (<Type>).`
+- `LogRedactor` also masks `/uploads/[A-Za-z0-9_-]{20,}` (case-insensitive)
+  as `/uploads/[redacted]`.
+
+### 32.5 `reply_draft` takes attachments; texts that point to uploads
+
+- `reply_draft(id, body, reply_all=false, html=false, mailbox?, attachments[]?)`:
+  `attachments` work exactly as in `create_draft` (§11.5): every path is
+  checked with `PathPolicy` against the effective allowed folders and
+  for existence **before** anything is created; relative paths resolve
+  under `AttachmentDir`; the same error texts, ending
+  `Nothing was created.`; a refused path records `Blocked`
+  `reply_draft: attachment <n> refused (<reason>)`. Checks run id,
+  mailbox, then attachments. The shared check is
+  `DraftAttachmentPaths.Check` (Core), used by both tools. The COM side
+  adds each file `olByValue` after the body is set and before the
+  marker, the move to a shared mailbox's Drafts and `Save()`; a failure
+  discards the unsaved reply as before. AI drafts never attach.
+- Descriptions: `create_draft` adds
+  `To attach a file from WSL, a sandbox or another computer, upload it first with upload_link and pass its attach_as.`;
+  `reply_draft` adds
+  `attachments are full paths in the allowed folders, or attach_as from upload_link; every path is checked before anything is created.`
+- Server instructions (§31.1) gain:
+  `To attach a file that isn't on the user's Windows PC (or not in an allowed folder there), call upload_link, run its curl command where the file is, then pass attach_as in attachments of create_draft or reply_draft. Don't ask the user to attach it by hand.`
+
+### 32.6 Hard rules
+
+Nothing is sent; no new `.Send(`, `.Move(` or Outlook `Delete(`. Uploaded
+files land only inside `AttachmentDir`, which is always an allowed
+folder, and every attached path still goes through `PathPolicy`. Upload
+content never enters the index (the upload code has no index
+reference). Loopback only, bearer token required, `Origin` rejected.
+`File.Delete`/`Directory.Delete` touch only Clippy's own upload folders
+as §32.2.
+
+### 32.7 Tests
+
+- `UploadLinks`: token shape, single use (concurrent consumes: one wins),
+  expiry, both limits and texts, the rate window, clear, cleanup (old
+  hex folders removed; new ones, other names, files in `uploads` itself
+  and links left alone).
+- `UploadTexts`: `Curl`, `Note`, `ToolDescription` pinned; `LinkTexts.Note`
+  unchanged; POSIX run of the upload command with fake `claude`/`curl`
+  (config token, then `CLIPPY_TOKEN`).
+- `UploadLinkTool`: result fields and `attach_as` shape, blank filename,
+  path segments stripped, missing `AttachmentDir`, port failure.
+- Endpoint through `McpHttpHostTests` (real Kestrel): 201 with JSON and
+  identical bytes on disk; second PUT 404; no bearer 401 and the link
+  still works; `Origin` 401; GET 405; too large (Content-Length and
+  chunked) 413 with no file left; empty 400; activity events.
+- `reply_draft` plan: attachments checked, refused path, relative path,
+  order of checks; `create_draft` unchanged.
+- Safety scan: `/uploads` route mapped once; upload files' logs name no
+  token, path or file name; no index references.

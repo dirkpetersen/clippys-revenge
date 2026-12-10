@@ -79,6 +79,9 @@ failed` when the transfer broke off (for example the shell stopped `curl`). The
 event has no file name, email id or token. Requests that were refused (`401`, `404`,
 `405`) leave no event. Making the link is an ordinary `attachment_link` tool call.
 
+An [upload](tools.md#upload_link) shows the same way: `attachment upload`, or
+`attachment upload failed` when it was refused (too big, empty) or broke off.
+
 ## Drafts and invites
 
 | Kind | Text |

@@ -3,6 +3,17 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
+## Unreleased
+
+- **Claude can attach files from WSL or another computer.** The new
+  [`upload_link`](tools.md#upload_link) tool is the reverse of `attachment_link`: Claude
+  uploads a file from its own folder with a one-time `curl` command (up to 25 MB), then
+  attaches it to a draft. Clippy's server instructions tell Claude to do this instead of
+  asking you to attach the file by hand. Uploads land in `uploads` in your attachment
+  folder and are removed after a day.
+- **Reply drafts can have attachments.** `reply_draft` now takes `attachments`, like
+  `create_draft`.
+
 ## v0.1.6 - 2026-12-09
 
 Claude now works with attachments from WSL or another computer without extra setup,

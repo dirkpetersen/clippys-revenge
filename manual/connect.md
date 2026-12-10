@@ -101,8 +101,9 @@ port**, because download links name it:
 ssh -N -L 8765:127.0.0.1:8765 <user>@<windows-pc>
 ```
 
-Then run the same `claude mcp add` command there. Tools and
-[download links](tools.md#attachment_link) work as in WSL.
+Then run the same `claude mcp add` command there. Tools,
+[download links](tools.md#attachment_link) and [upload links](tools.md#upload_link)
+work as in WSL.
 
 ### Set CLIPPY_TOKEN for downloads
 

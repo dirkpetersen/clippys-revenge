@@ -10,7 +10,8 @@ public sealed record ReplyPlan(
     string HtmlFragment,
     bool SignatureAdded,
     string Marker = DraftMarker.Tool,                     // "tool" for reply_draft, "ai" for AI drafts (M11.7)
-    WorkPriority Priority = WorkPriority.Interactive);    // Background for AI drafts (SPEC 19.9)
+    WorkPriority Priority = WorkPriority.Interactive,     // Background for AI drafts (SPEC 19.9)
+    IReadOnlyList<string>? AttachmentPaths = null);       // checked paths (SPEC 32.5); AI drafts never attach
 
 /// <summary>Mailbox is the normalized key the draft ended up in ("" = own).</summary>
 public sealed record RepliedDraft(string EntryId, string Subject, string Mailbox, string? Fingerprint = null);
@@ -40,7 +41,8 @@ public sealed class ReplyDraftTool
         _hub = hub;
     }
 
-    public ReplyPlan Plan(string? id, string? body, bool replyAll, bool html, string? mailbox)
+    public ReplyPlan Plan(string? id, string? body, bool replyAll, bool html, string? mailbox,
+        IReadOnlyList<string?>? attachments = null)
     {
         if (string.IsNullOrWhiteSpace(id))
             throw new McpException("reply_draft needs the \"id\" of the email to reply to, as returned by search_emails.");
@@ -67,15 +69,21 @@ public sealed class ReplyDraftTool
             target = key;
         }
 
+        var paths = DraftAttachmentPaths.Check(attachments, _settings, _hub, "reply_draft", target);
+
         var sig = _signatures.Default(SignatureKind.Reply);
         var fragment = DraftBody.Fragment(body ?? "", html, sig);
         return new ReplyPlan(id.Trim(), target, replyAll, fragment, DraftBody.SignatureContent(sig) is not null,
-            DraftMarker.Tool, WorkPriority.Interactive);
+            DraftMarker.Tool, WorkPriority.Interactive, paths);
     }
 
-    public async Task<CreateDraftResult> RunAsync(string? id, string? body, bool replyAll, bool html, string? mailbox, CancellationToken ct)
+    public Task<CreateDraftResult> RunAsync(string? id, string? body, bool replyAll, bool html, string? mailbox, CancellationToken ct) =>
+        RunAsync(id, body, replyAll, html, mailbox, null, ct);
+
+    public async Task<CreateDraftResult> RunAsync(string? id, string? body, bool replyAll, bool html, string? mailbox,
+        IReadOnlyList<string?>? attachments, CancellationToken ct)
     {
-        var plan = Plan(id, body, replyAll, html, mailbox);
+        var plan = Plan(id, body, replyAll, html, mailbox, attachments);
         var made = await _writer.ReplyAsync(plan, ct).ConfigureAwait(false);
         _hub.Event(ActivityKind.Draft, $"reply draft created: {Short(made.Subject)}",
             mailbox: made.Mailbox.Length == 0 ? null : made.Mailbox);

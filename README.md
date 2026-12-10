@@ -160,6 +160,8 @@ Only if a download answers `401` (no `claude` in that shell, or Clippy added und
 another name), press **Copy WSL token line** in Settings, Connection and add the
 copied `export CLIPPY_TOKEN=<token>` line to `~/.bashrc`; the download's note says
 so. Details: [Connect](https://dirkpetersen.github.io/clippys-revenge/connect/#set-clippy_token-for-downloads).
+To attach a file from there, Claude uses `upload_link` the same way: it uploads the
+file with `curl`, then attaches it to a draft.
 
 ## Tools
 
@@ -173,8 +175,9 @@ a configured shared mailbox's address; search tools also accept `all`).
 | `get_attachment` | Saves one attachment to a permitted folder, returns its path |
 | `save_attachments` | Saves the attachments of all messages matching a search |
 | `attachment_link` | One-time download link for one attachment (10 minutes, one download, up to 100 MB), plus the `curl` command that saves it in the shell's current folder. The command tries the token in Claude Code's config, then `CLIPPY_TOKEN`. The tool for WSL, sandboxes and other computers, and for reading an attachment's content. The file content never goes through the model |
+| `upload_link` | One-time upload link (10 minutes, one upload, up to 25 MB) and the `curl` command that sends a file from the shell to your PC, so Claude can attach it to a draft from WSL, a sandbox or another computer |
 | `create_draft` | Saves a new draft (never sends), with signature and attachments |
-| `reply_draft` | Saves a reply or reply-all draft (never sends) |
+| `reply_draft` | Saves a reply or reply-all draft (never sends), optionally with attachments |
 | `list_events` | Calendar events in a date range |
 | `find_free_times` | Free/busy based meeting slot suggestions for you and others, ranked by your calendar, with ready-to-paste options spread over days, also shown in the time zones of people outside your organization (learned locally, no online lookup) |
 | `set_domain_time_zone` | Remembers the time zone of an email domain outside your organization, when Clippy has it wrong or missing |

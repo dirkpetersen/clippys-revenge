@@ -1264,7 +1264,7 @@ public class SafetySourceScanTests
     {
         var name = Path.GetFileName(rel);
         return name.StartsWith("AttachmentLinks", StringComparison.Ordinal)
-            || name is "FilesEndpoint.cs" or "PrivateFolder.cs";
+            || name is "FilesEndpoint.cs" or "PrivateFolder.cs" or "UploadLinks.cs" or "UploadsEndpoint.cs";
     }
 
     private static readonly Regex LinkLogArgBad = new(
@@ -1297,6 +1297,8 @@ public class SafetySourceScanTests
             "src/ClippysRevenge.Core/AttachmentLinks.Tool.cs",
             "src/ClippysRevenge.Core/FilesEndpoint.cs",
             "src/ClippysRevenge.App/PrivateFolder.cs",
+            "src/ClippysRevenge.Core/UploadLinks.cs",
+            "src/ClippysRevenge.Core/UploadsEndpoint.cs",
         })
         {
             Assert.Contains(files, f => f.Rel == rel);
@@ -1312,7 +1314,11 @@ public class SafetySourceScanTests
         var files = Scan.Value.Files.Where(f => IsLinkFile(f.Rel)).ToList();
         AssertNone(files.SelectMany(f => LinkLogHits(f.Code, f.Rel)).ToList(),
             "Link files must not log a token, path, url or file name.");
-        foreach (var rel in new[] { "src/ClippysRevenge.Core/AttachmentLinks.cs", "src/ClippysRevenge.Core/AttachmentLinks.Tool.cs" })
+        foreach (var rel in new[]
+                 {
+                     "src/ClippysRevenge.Core/AttachmentLinks.cs", "src/ClippysRevenge.Core/AttachmentLinks.Tool.cs",
+                     "src/ClippysRevenge.Core/UploadLinks.cs", "src/ClippysRevenge.Core/UploadsEndpoint.cs",
+                 })
         {
             Assert.True(LogCall.Matches(files.Single(f => f.Rel == rel).Code).Count >= 1, rel);
         }
@@ -1354,15 +1360,48 @@ public class SafetySourceScanTests
         Assert.StartsWith(host + ":", mapCalls[0]);
 
         // OneDriveMap.Map maps a cloud link to a synced file (M19.3), not an HTTP route.
-        var routes = Find(f => f.Code, @"(?<!FilesEndpoint|OneDriveMap)\s*\.\s*Map(Get|Post|Put|Patch|Delete|Methods|Fallback)?\s*\(");
-        Assert.Single(routes);
-        Assert.StartsWith(endpoint + ":", routes[0]);
+        // The other route is PUT /uploads/{token} (SPEC 32.4), mapped the same way.
+        var routes = Find(f => f.Code, @"(?<!FilesEndpoint|UploadsEndpoint|OneDriveMap)\s*\.\s*Map(Get|Post|Put|Patch|Delete|Methods|Fallback)?\s*\(");
+        Assert.Equal(2, routes.Count);
+        Assert.Single(routes, r => r.StartsWith(endpoint + ":", StringComparison.Ordinal));
+        Assert.Single(routes, r => r.StartsWith("src/ClippysRevenge.Core/UploadsEndpoint.cs:", StringComparison.Ordinal));
 
         var literals = Scan.Value.Files
             .Where(f => f.Literals.Any(l => l[(l.IndexOf('|') + 1)..].StartsWith("/files", StringComparison.Ordinal)))
             .Select(f => f.Rel).ToList();
         Assert.All(literals, rel => Assert.True(
             rel is "src/ClippysRevenge.Core/AttachmentLinks.cs" or "src/ClippysRevenge.Core/RollingFileLogger.cs", rel));
+    }
+
+    [Fact]
+    public void UploadsRoute_MappedOnce()
+    {
+        var mapCalls = Find(f => f.Code, @"UploadsEndpoint\s*\.\s*Map\s*\(");
+        Assert.Single(mapCalls);
+        Assert.StartsWith("src/ClippysRevenge.Core/McpHttpHost.cs:", mapCalls[0]);
+        var literals = Scan.Value.Files
+            .Where(f => f.Literals.Any(l => l[(l.IndexOf('|') + 1)..].StartsWith("/uploads", StringComparison.Ordinal)))
+            .Select(f => f.Rel).ToList();
+        Assert.All(literals, rel => Assert.True(
+            rel is "src/ClippysRevenge.Core/UploadLinks.cs" or "src/ClippysRevenge.Core/RollingFileLogger.cs", rel));
+    }
+
+    [Fact]
+    public void UploadLinkTool_Registered()
+    {
+        var f = Scan.Value.Files.Single(x => x.Rel == "src/ClippysRevenge.App/AttachmentTools.cs");
+        Assert.Contains("Name = \"upload_link\", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false", f.WithStrings);
+        Assert.Contains("[Description(UploadTexts.ToolDescription)]", f.WithStrings);
+    }
+
+    [Fact]
+    public void Program_WiresUploads()
+    {
+        var f = Scan.Value.Files.Single(x => x.Rel == "src/ClippysRevenge.App/Program.cs");
+        Assert.Contains("Uploads = uploadLinks", f.Code);
+        Assert.Contains("uploads.Clear()", f.Code);
+        Assert.Contains("uploadLinks.Dispose()", f.Code);
+        Assert.Contains("uploadLinks.CleanUpOldUploads()", f.Code);
     }
 
     [Fact]

@@ -435,6 +435,13 @@ Links handle files up to 100 MB, with at most 10 open links, 200 MB open in tota
 [`get_attachment`](tools.md#get_attachment) to save it on the Windows side. See the
 [limits](tools.md#attachment_link-limits).
 
+## Can Claude attach a file from WSL or another computer?
+
+Yes. Claude calls [`upload_link`](tools.md#upload_link), runs the `curl` command it
+gets in the folder with the file, and attaches the uploaded file to a new draft or a
+reply. Files up to 25 MB. The upload lands in `uploads` in your attachment folder and
+is removed after a day; the draft keeps its own copy.
+
 ## Can I use a shared mailbox?
 
 Yes. Check it under tray, **Shared mailboxes**. See

@@ -130,6 +130,12 @@ internal static class Program
             Logger = loggerFactory.CreateLogger<AttachmentLinks>(),
         });
         attachmentLinks.CleanUpAtStart();   // before the host starts: no link exists yet, so nothing valid is deleted
+        var uploadLinks = new UploadLinks(new UploadLinksOptions
+        {
+            AttachmentDir = () => settings.AttachmentDir,
+            Logger = loggerFactory.CreateLogger<UploadLinks>(),
+        });
+        uploadLinks.CleanUpOldUploads();   // uploads older than 24 hours (SPEC 32.2); the sweep repeats it hourly
         var aiFiles = new AiFiles(new AiFilesOptions
         {
             Folder = AiFilePaths.Default(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)).Folder,
@@ -511,6 +517,7 @@ internal static class Program
             Tokens = tokens,
             Hub = hub,
             Links = attachmentLinks,
+            Uploads = uploadLinks,
             ConfigureMcp = b => b.WithTools<McpTools>().WithTools<AttachmentTools>(),
             ConfigureServices = s =>
             {
@@ -522,7 +529,9 @@ internal static class Program
                         healthSync is null ? null : healthSync.Health, indexes, () => settings,
                         healthDrafts is null ? null : () => healthDrafts.LastPass,
                         healthSwitch is null ? null : () => healthSwitch.LastSource, recentLog, TimeZoneInfo.Local)))
-                    .AddSingleton(sp => new DomainZoneTool(zones, sp.GetRequiredService<IFreeBusySource>(), TimeProvider.System));
+                    .AddSingleton(sp => new DomainZoneTool(zones, sp.GetRequiredService<IFreeBusySource>(), TimeProvider.System))
+                    .AddSingleton(new UploadLinkTool(uploadLinks, () => settings, () => hostRef?.Port ?? settings.Port,
+                        TimeZoneInfo.Local, loggerFactory.CreateLogger<UploadLinkTool>()));
                 s.AddSingleton(signatures)
                     .AddSingleton<IDraftWriter>(new OutlookDraftWriter(worker, stores, loggerFactory.CreateLogger<OutlookDraftWriter>()))
                     .AddSingleton<CreateDraftTool>();
@@ -558,7 +567,7 @@ internal static class Program
             ConfigureLogging = b => b.AddDebug().AddProvider(fileLog).AddProvider(recentLog),
         });
         hostRef = host;
-        applier = new SettingsApplier(new SettingsApplyTargets(settings, store, tokens, p => RestartHostAsync(host, attachmentLinks, p), () => host.Port,
+        applier = new SettingsApplier(new SettingsApplyTargets(settings, store, tokens, p => RestartHostAsync(host, attachmentLinks, uploadLinks, p), () => host.Port,
             e => StartupRegistration.Apply(e), indexes,
             sync is null ? null : sync.NotifySettingsChanged, sync is null ? null : sync.SyncNow,
             drafts is null ? null : drafts.NotifySettingsChanged), logger);
@@ -588,6 +597,7 @@ internal static class Program
         // Then the MCP host, before anything else: the new version needs its port, and no new requests are wanted.
         var hostStopped = WaitBounded(() => host.DisposeAsync().AsTask(), HostStopWait, logger, "MCP host");
         attachmentLinks.Dispose();   // stops the sweep timer and deletes every open link's file (SPEC 24.3)
+        uploadLinks.Dispose();       // forgets open upload links; uploaded files stay for the 24-hour cleanup (SPEC 32.2)
         WaitBounded(async () =>
         {
             if (drafts is not null)
@@ -719,7 +729,7 @@ internal static class Program
         }, null);
     }
 
-    private static async Task<bool> RestartHostAsync(McpHttpHost host, AttachmentLinks links, int port)
+    private static async Task<bool> RestartHostAsync(McpHttpHost host, AttachmentLinks links, UploadLinks uploads, int port)
     {
         try
         {
@@ -727,7 +737,8 @@ internal static class Program
         }
         finally
         {
-            links.Clear();   // SPEC 24.3: the URLs name the old port
+            links.Clear();     // SPEC 24.3: the URLs name the old port
+            uploads.Clear();   // SPEC 32.2: same for upload links
         }
     }
 

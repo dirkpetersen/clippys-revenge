@@ -1,6 +1,6 @@
 # Tools reference
 
-Clippy's Revenge gives Claude Code sixteen tools. You normally don't call them
+Clippy's Revenge gives Claude Code seventeen tools. You normally don't call them
 yourself: you ask Claude in plain language and it picks the right tool. This page
 lists every tool and its parameters, which is useful when you want to know what
 Claude can and can't do.
@@ -12,6 +12,7 @@ Claude can and can't do.
 | [`get_attachment`](#get_attachment) | Save one attachment to disk |
 | [`save_attachments`](#save_attachments) | Save attachments of all emails matching a search |
 | [`attachment_link`](#attachment_link) | Make a one-time download link for one attachment, for WSL or another shell |
+| [`upload_link`](#upload_link) | Make a one-time upload link, so a file from WSL or another computer can be attached to a draft |
 | [`create_draft`](#create_draft) | Save a new email draft |
 | [`reply_draft`](#reply_draft) | Save a reply draft |
 | [`list_events`](#list_events) | List calendar events |
@@ -41,6 +42,8 @@ There is no `send_meeting_invite` tool. Older versions had one; it was replaced 
   `get_attachment` and `save_attachments` write files to disk, only inside the
   [allowed folders](security.md#file-access). `attachment_link` also creates a file,
   but only a short-lived private copy for a [download link](#attachment_link).
+  `upload_link` lets the shell put one file into `uploads` inside the attachment
+  folder, for [attaching it to a draft](#upload_link).
   `create_draft`, `reply_draft` and
   `create_meeting_draft` create items in Outlook. `set_domain_time_zone` only
   writes one row to Clippy's own index (a domain and a zone), nothing in Outlook.
@@ -666,6 +669,90 @@ Other errors:
     it to run the same command again, `curl` fails with `404`, because the link
     was single use. Ask for a new link instead.
 
+### upload_link
+
+The reverse of `attachment_link`: it makes a **one-time upload link**, so a file that
+sits where Claude works (WSL, a container or sandbox, another computer) can be
+attached to a draft. Claude runs the `curl` command it gets back in the shell, the
+file lands on your Windows PC, and Claude passes the path it gets
+(`attach_as`) in `attachments` of [`create_draft`](#create_draft) or
+[`reply_draft`](#reply_draft). Clippy's server instructions tell Claude to do this on
+its own instead of asking you to attach the file by hand.
+
+The file's bytes never pass through Claude, and nothing about the file is indexed.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `filename` | string, required | The name the attachment gets, like `report.xlsx`. Only the file name counts: a folder in front is dropped, and characters Windows doesn't allow become `_` |
+
+Result:
+
+| Field | Meaning |
+|---|---|
+| `url` | `http://127.0.0.1:<port>/uploads/<link token>` |
+| `filename` | The name the file will have |
+| `attach_as` | The Windows path the file will have, `<attachment folder>\uploads\<16 random hex characters>\<filename>`. Pass this in `attachments` |
+| `max_bytes` | `26214400` (25 MB) |
+| `expires_at` | When the link stops working: 10 minutes after it was made |
+| `curl` | The command to run in the shell (below) |
+| `note` | Where to run it, and what to do if the upload fails |
+
+The `curl` command finds the token exactly like the [download command](#attachment_link),
+and sends the file with `-T`:
+
+```bash
+(t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; for k in "$t" "$CLIPPY_TOKEN"; do [ -n "$k" ] && curl -fsS -H "Authorization: Bearer $k" -T 'renewal options.xlsx' 'http://127.0.0.1:8765/uploads/<link token>' && exit 0; done; exit 1)
+```
+
+Claude runs it in the folder that holds the file, or puts the file's path in place of
+the name after `-T`. On success `curl` prints
+`{"attach_as":"C:\\Users\\...\\renewal options.xlsx","filename":"renewal options.xlsx","size":48213}`.
+
+How the link behaves:
+
+- **One upload only, 10 minutes.** The link is used up as soon as an upload starts,
+  even if it then fails. A request without a valid bearer token (`401`) doesn't use it
+  up.
+- **Up to 25 MB.** A bigger file gets `413` and nothing is kept. An empty file gets
+  `400`.
+- **Where the file goes.** Into a new folder with a random name under
+  `uploads` in your attachment folder (by default
+  `%USERPROFILE%\Downloads\Clippy's Revenge\uploads`). That folder is always an
+  allowed folder, so `create_draft` and `reply_draft` accept the path.
+- **Cleaned up after a day.** Outlook copies the file into the draft, so the upload is
+  needed only until the draft exists. Clippy deletes upload folders older than 24
+  hours (at start and then once an hour). It only touches folders with a 16-character
+  hex name in `uploads`, and only the files directly in them.
+- The upload is `PUT` only (other methods get `405`). Changing the port or restarting
+  the server drops open upload links, as for downloads.
+
+**When the upload fails**, the note tells Claude what to do:
+
+| curl says | Meaning | What to do |
+|---|---|---|
+| `401`, or can't connect | Token or connection problem | The same fixes as for [downloads](#attachment_link) |
+| `413` | The file is over 25 MB | Attach it in Outlook yourself, or share it as a link |
+| `404` | The link was used or expired | Ask for a new link |
+
+Limits: at most 10 open upload links and 20 per rolling 10 minutes.
+
+| Situation | What the message says |
+|---|---|
+| No `filename` | `filename is required: the name of the file to upload, like report.xlsx.` |
+| No attachment folder set | `Clippy's attachment folder isn't set. Set it in the Clippy tray under Settings, then try again.` |
+| 10 open links | `Too many open upload links (10). Use them or wait until they expire (10 minutes), then try again.` |
+| 20 links in 10 minutes | `Too many upload links in the last 10 minutes (20). Try again in <n> min.` |
+| The server is restarting | `Clippy's server isn't running, so it can't make an upload link. Try again in a moment.` |
+
+??? example "Example request"
+    "Reply to Evan's quote email, ask for the extension, and attach the renewal
+    spreadsheet in this folder."
+
+    Claude calls `upload_link` with `filename="renewal options.xlsx"`, runs the `curl`
+    command in the folder with the spreadsheet, then calls `reply_draft` with the
+    email's `id`, the text and `attachments=["<attach_as>"]`. The reply draft with
+    the spreadsheet attached appears in Drafts.
+
 ## Drafts
 
 Drafts are only ever **saved** to the Drafts folder. You review and send them from
@@ -689,7 +776,7 @@ least one), attachments. Line breaks in the subject become spaces.
 | `cc` | string | Same format as `to` |
 | `bcc` | string | Same format as `to` |
 | `html` | bool | true when `body` is HTML (default false) |
-| `attachments` | string[] | Paths to existing files in allowed folders. Relative paths resolve under the attachment folder |
+| `attachments` | string[] | Paths to existing files in allowed folders, or `attach_as` from [`upload_link`](#upload_link). Relative paths resolve under the attachment folder |
 | `mailbox` | string | Empty means your own mailbox, or an enabled shared mailbox. The draft goes to that mailbox's Drafts folder and is sent on its behalf |
 
 Returns `id`, `subject`, `mailbox` (empty for your own) and `signature_added`.
@@ -704,7 +791,9 @@ Returns `id`, `subject`, `mailbox` (empty for your own) and `signature_added`.
 ### reply_draft
 
 Creates a reply draft to an email. The body is placed above the quoted original,
-followed by your reply signature when one is set.
+followed by your reply signature when one is set. Attachments work as in
+[`create_draft`](#create_draft): every path is checked before anything is created.
+Checks run in this order: `id`, mailbox, attachments.
 
 !!! note "Subjects start with `Re::`"
     Reply subjects start with `Re:: ` (a double colon). This is intentional.
@@ -716,6 +805,7 @@ followed by your reply signature when one is set.
 | `reply_all` | bool | true: reply to all recipients (default false) |
 | `html` | bool | true when `body` is HTML (default false) |
 | `mailbox` | string | Empty means the mailbox the original is in, or an enabled shared mailbox |
+| `attachments` | string[] | Paths to existing files in allowed folders, or `attach_as` from [`upload_link`](#upload_link). Relative paths resolve under the attachment folder |
 
 Returns `id`, `subject`, `mailbox` and `signature_added`. `mailbox` defaults to the
 mailbox the original email is in.
@@ -945,6 +1035,7 @@ Every tool error is a plain sentence that tells Claude what to do next. Common o
 | `mailbox="all"` on a tool that doesn't support it | `Mailbox "all" only works with search tools. Use one mailbox: <list>.` (`create_draft` and `reply_draft` word the second sentence a little differently) |
 | Unknown email `id` | `Email "<id>" was not found in Outlook. It may have been deleted or moved to a folder that isn't indexed. Run search_emails again to get a current id.` |
 | `attachment_link` refused | One of the [limit messages](#attachment_link-limits) |
+| `upload_link` refused | One of the [upload_link messages](#upload_link) |
 | Path outside the allowed folders | `Path '<path>' is not allowed: <reason>. Allowed folders: <list>.` See [file access](security.md#file-access) |
 | Meeting drafts turned off | See [create_meeting_draft](#create_meeting_draft) |
 
