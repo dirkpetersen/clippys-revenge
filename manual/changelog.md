@@ -3,7 +3,9 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
-## Unreleased
+## v0.1.7 - 2026-12-09
+
+Claude can now attach files to drafts from WSL, a sandbox or another computer.
 
 - **Claude can attach files from WSL or another computer.** The new
   [`upload_link`](tools.md#upload_link) tool is the reverse of `attachment_link`: Claude
