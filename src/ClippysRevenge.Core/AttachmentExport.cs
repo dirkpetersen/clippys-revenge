@@ -24,7 +24,8 @@ public interface IAttachmentSaver
 public sealed record GetAttachmentResult(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("filename")] string FileName,
-    [property: JsonPropertyName("size")] long Size);
+    [property: JsonPropertyName("size")] long Size,
+    [property: JsonPropertyName("note")] string Note = ServerGuide.WindowsPathNote);
 
 public sealed record SavedAttachmentEntry(
     [property: JsonPropertyName("id")] string Id,
@@ -173,6 +174,8 @@ public sealed class AttachmentExport
             note = "No emails matched the filters.";
         else if (plan.Count == 0)
             note = $"{hits.Count.ToString(CultureInfo.InvariantCulture)} email(s) matched, but none had attachments to save. Inline attachments are skipped unless include_inline is true.";
+        else if (saved.Count > 0)
+            note = ServerGuide.WindowsPathNote;
         return new SaveAttachmentsResult(saved, failed, saved.Count, note);
     }
 }

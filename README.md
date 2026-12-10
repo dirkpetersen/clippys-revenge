@@ -54,6 +54,10 @@ Turn on [AI drafts](https://dirkpetersen.github.io/clippys-revenge/ai-drafts/) a
 
 More in the manual: [tray menu](https://dirkpetersen.github.io/clippys-revenge/tray/), [every setting](https://dirkpetersen.github.io/clippys-revenge/settings/) and [Activity messages](https://dirkpetersen.github.io/clippys-revenge/activity/).
 
+## Teams integration (optional)
+
+To give Claude your Teams chats as well as your email, forward them into Outlook. The companion in [`integrations/teams`](integrations/teams/) deploys a Power Automate flow (in your own Microsoft 365 account) that emails each new chat message to you as `<sender> [Teams]`, plus an Outlook rule that files them into a **Teams** folder. Add that folder under **Settings → Index** and Clippy searches chats and email together. Clippy itself has no Teams code, no Graph and no OAuth. See [Teams integration](https://dirkpetersen.github.io/clippys-revenge/teams/).
+
 ## Updates
 
 The installed copy checks GitHub once a week and installs a newer release at its next start, with a SHA-256 check and automatic rollback. Choose **Install automatically**, **Only tell me** or **Don't check** in Settings. See [Updates](https://dirkpetersen.github.io/clippys-revenge/updates/).
@@ -149,11 +153,13 @@ curl -i -X POST http://127.0.0.1:8765/mcp     # expect: 401 Unauthorized
 The app listens on `127.0.0.1` only. It does not bind to the WSL virtual
 adapter, and there is no WSL interop dependency: WSL talks to it over TCP.
 
-To let Claude Code in WSL download attachments with `attachment_link`, put your
-token in the WSL shell once: press **Copy WSL token line** in Settings, Connection
-(the on-screen line is masked) and add the copied
-`export CLIPPY_TOKEN=<token>` line to `~/.bashrc`. After **Regenerate auth token**,
-copy it again. Details: [Connect](https://dirkpetersen.github.io/clippys-revenge/connect/#set-clippy_token-for-downloads).
+Claude Code in WSL, a sandbox or on another computer gets attachments with
+`attachment_link`: Clippy's server instructions tell it so, and the `curl` command it
+gets reads the token from Claude Code's own config, so there is nothing to set up.
+Only if a download answers `401` (no `claude` in that shell, or Clippy added under
+another name), press **Copy WSL token line** in Settings, Connection and add the
+copied `export CLIPPY_TOKEN=<token>` line to `~/.bashrc`; the download's note says
+so. Details: [Connect](https://dirkpetersen.github.io/clippys-revenge/connect/#set-clippy_token-for-downloads).
 
 ## Tools
 
@@ -166,7 +172,7 @@ a configured shared mailbox's address; search tools also accept `all`).
 | `get_message` | Full message by id, fetched live from Outlook |
 | `get_attachment` | Saves one attachment to a permitted folder, returns its path |
 | `save_attachments` | Saves the attachments of all messages matching a search |
-| `attachment_link` | One-time download link for one attachment (10 minutes, one download, up to 100 MB), plus the `curl` command that saves it in the shell's current folder. Needs `CLIPPY_TOKEN` in the shell. The file content never goes through the model |
+| `attachment_link` | One-time download link for one attachment (10 minutes, one download, up to 100 MB), plus the `curl` command that saves it in the shell's current folder. The command tries the token in Claude Code's config, then `CLIPPY_TOKEN`. The tool for WSL, sandboxes and other computers, and for reading an attachment's content. The file content never goes through the model |
 | `create_draft` | Saves a new draft (never sends), with signature and attachments |
 | `reply_draft` | Saves a reply or reply-all draft (never sends) |
 | `list_events` | Calendar events in a date range |

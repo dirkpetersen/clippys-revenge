@@ -306,7 +306,11 @@ public sealed class McpHttpHost : IAsyncDisposable
         var version = typeof(McpHttpHost).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
         ILogger? refusalLog = null;
         var mcp = builder.Services
-            .AddMcpServer(o => o.ServerInfo = new Implementation { Name = ServerName, Version = version })
+            .AddMcpServer(o =>
+            {
+                o.ServerInfo = new Implementation { Name = ServerName, Version = version };
+                o.ServerInstructions = ServerGuide.Instructions;
+            })
             .WithHttpTransport(t => t.Stateless = true)
             .WithRequestFilters(f => f.AddCallToolFilter(next => async (ctx, ct) =>
             {

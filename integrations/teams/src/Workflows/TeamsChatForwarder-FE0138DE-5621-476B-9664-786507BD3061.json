@@ -1,0 +1,142 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_teams": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "dp_sharedteams_chatforwarder"
+        },
+        "api": {
+          "name": "shared_teams"
+        }
+      },
+      "shared_office365": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "dp_sharedoffice365_chatforwarder"
+        },
+        "api": {
+          "name": "shared_office365"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "When_a_new_chat_message_is_added": {
+          "type": "OpenApiConnectionWebhook",
+          "splitOn": "@triggerOutputs()?['body/value']",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "WebhookChatMessageTrigger",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {},
+            "authentication": "@parameters('$authentication')"
+          }
+        }
+      },
+      "actions": {
+        "List_chat_members": {
+          "type": "OpenApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "ListMembers",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {
+              "threadType": "groupchat",
+              "body/recipient": "@triggerBody()?['conversationId']"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Get_message_details": {
+          "type": "OpenApiConnection",
+          "runAfter": {
+            "List_chat_members": [
+              "Succeeded",
+              "Failed"
+            ]
+          },
+          "inputs": {
+            "host": {
+              "connectionName": "shared_teams",
+              "operationId": "GetMessageDetails",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+            },
+            "parameters": {
+              "messageId": "@triggerBody()?['messageId']",
+              "threadType": "groupchat",
+              "body/recipient": "@triggerBody()?['conversationId']"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Is_user_message": {
+          "type": "If",
+          "runAfter": {
+            "Get_message_details": [
+              "Succeeded"
+            ]
+          },
+          "expression": {
+            "and": [
+              {
+                "equals": [
+                  "@coalesce(body('Get_message_details')?['messageType'], 'message')",
+                  "message"
+                ]
+              },
+              {
+                "lessOrEquals": [
+                  "@length(coalesce(body('List_chat_members')?['value'], createArray()))",
+                  "@int('__MAX_MEMBERS__')"
+                ]
+              }
+            ]
+          },
+          "actions": {
+            "Send_an_email_(V2)": {
+              "type": "OpenApiConnection",
+              "runAfter": {},
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_office365",
+                  "operationId": "SendEmailV2",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                },
+                "parameters": {
+                  "emailMessage/To": "__RECIPIENT__",
+                  "emailMessage/Subject": "@{coalesce(body('Get_message_details')?['from']?['user']?['displayName'], 'Unknown')} [Teams]",
+                  "emailMessage/Body": "<p><b>From:</b> @{coalesce(body('Get_message_details')?['from']?['user']?['displayName'], 'unknown')}<br><b>Sent:</b> @{body('Get_message_details')?['createdDateTime']}<br><a href=\"@{triggerBody()?['linkToMessage']}\">Open in Teams</a></p><hr>@{body('Get_message_details')?['body']?['content']}",
+                  "emailMessage/Importance": "Normal"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            }
+          },
+          "else": {
+            "actions": {}
+          }
+        }
+      }
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}

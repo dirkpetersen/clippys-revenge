@@ -33,6 +33,8 @@ internal sealed class TextViewForm : Form
         Controls.Add(box);
         Controls.Add(close);
         CancelButton = close;
+        // Shown modeless (Show), so DialogResult alone never closes it.
+        close.Click += (_, _) => Close();
         box.Select(0, 0);
     }
 }

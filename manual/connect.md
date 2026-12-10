@@ -85,17 +85,34 @@ snippet is shown in **Settings, Connection**.
 !!! note "Files go to Windows folders"
     Attachments saved with `get_attachment` or `save_attachments` land in a Windows
     folder (by default `%USERPROFILE%\Downloads\Clippy's Revenge`). From WSL you
-    reach it as `/mnt/c/Users/<you>/Downloads/Clippy's Revenge`. To get an
-    attachment straight into the folder where Claude Code works in WSL, use
-    [`attachment_link`](tools.md#attachment_link) and set `CLIPPY_TOKEN` as below.
+    reach it as `/mnt/c/Users/<you>/Downloads/Clippy's Revenge`, if WSL can read
+    that folder. To get an attachment straight into the folder where Claude Code
+    works, in WSL, a sandbox or on another computer, Claude uses
+    [`attachment_link`](tools.md#attachment_link). Clippy's server instructions tell
+    it to do so on its own.
+
+### Using Clippy from another computer
+
+Clippy only listens on `127.0.0.1`, so another computer reaches it through an SSH
+port forward to the Windows PC (which needs an SSH server). Forward the **same
+port**, because download links name it:
+
+```bash
+ssh -N -L 8765:127.0.0.1:8765 <user>@<windows-pc>
+```
+
+Then run the same `claude mcp add` command there. Tools and
+[download links](tools.md#attachment_link) work as in WSL.
 
 ### Set CLIPPY_TOKEN for downloads
 
-The `claude mcp add` command stores your token in Claude Code's own config, but the
-shell where Claude Code runs commands doesn't have it. An
-[attachment download link](tools.md#attachment_link) is fetched by that shell with
-`curl`, and it needs your token as well as the link. So you put the token in the
-shell's environment once:
+**Usually not needed.** An [attachment download link](tools.md#attachment_link) is
+fetched by the shell with `curl`, and it needs your token as well as the link. The
+`curl` command Claude gets reads the token from Claude Code's own MCP config
+(`claude mcp get clippy`), where the `claude mcp add` command stored it. Set
+`CLIPPY_TOKEN` only if the download answers `401`: when the shell can't run
+`claude`, when you added Clippy under a name other than `clippy`, or for another MCP
+client. Claude then tells you so, and you put the token in the shell's environment once:
 
 1. Open **Settings, Connection**. Next to **From WSL** there is a line that reads
    `export CLIPPY_TOKEN=••••••••`. The token is masked until you press **Show**
@@ -110,7 +127,8 @@ shell's environment once:
     source ~/.bashrc
     ```
 
-    Or open `~/.bashrc` in an editor and paste the copied line.
+    Or open `~/.bashrc` in an editor and paste the copied line. Then restart Claude
+    Code, so its shell picks up the variable.
 
 Check it from WSL. This should print the length of your token (64 characters) and
 not `0`:

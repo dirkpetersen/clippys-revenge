@@ -61,9 +61,11 @@ loopback only, constant-time bearer check, no browsers.
   link token. The link appears in the Claude Code conversation, so a leaked link
   alone is useless. Anything else on your PC that can reach `127.0.0.1` (another
   Windows user, other WSL processes) can't use it without the bearer token either.
-  The token reaches the shell through `CLIPPY_TOKEN`, set once by you (see
-  [Connect](connect.md#set-clippy_token-for-downloads)). It is never put in a tool
-  result.
+  The shell looks the token up itself: first in Claude Code's own MCP config on that
+  computer (`claude mcp get clippy`, where `claude mcp add` stored it), then in
+  `CLIPPY_TOKEN` if you set one (see
+  [Connect](connect.md#set-clippy_token-for-downloads)). Clippy reads neither. The
+  token is never put in a tool result or printed in the conversation.
 - **Link token.** 32 random bytes, 43 characters (`A-Z a-z 0-9 - _`). It is kept in
   memory only, never written to disk, never shown in Activity and never logged.
 - **One download, 10 minutes.** The link is removed before the first byte is sent.
@@ -121,6 +123,11 @@ Clippy makes exactly two kinds of outbound connection:
 
 All connections use HTTPS with normal certificate checks. Update downloads follow
 redirects only to GitHub's own hosts.
+
+The optional [Teams integration](teams.md) adds no connection to Clippy. Its flow runs
+in Microsoft's Power Automate under your own account and delivers chats as ordinary
+email; Clippy then reads them from Outlook like any other mail. The `pac` sign-in and the
+Power Automate connections belong to that companion, and Clippy never sees them.
 
 ## Update trust model
 

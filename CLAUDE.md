@@ -77,6 +77,8 @@ zensical.toml               docs site config (docs_dir = manual, output site/ is
 docs/PLAN.md                milestones and the task checklist the loop works from
 docs/QUESTIONS.md           open questions for the user (the loop writes here)
 docs/briefs/                architect briefs, one per task
+integrations/teams/         Teams chat forwarder (Power Automate + Outlook rule), a
+                            companion the user deploys by hand, not part of the app (SPEC §30)
 ```
 
 ## Commands

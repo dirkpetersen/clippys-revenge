@@ -106,6 +106,13 @@ Outlook's default folders keep their English names in the index (`Inbox`,
 `Sent Items`, `Drafts`, `Deleted Items`), also when Outlook shows them in another
 language.
 
+**Teams chats.** With the [Teams integration](teams.md), chat messages are indexed
+in the `Teams` folder: `folder="Teams"` searches only chats, an empty `folder`
+searches chats and email together. Each chat email is sent from your own address, so
+`sender` doesn't find the chat author. Use `subject` (the subject is
+`<sender> [Teams]`, or `<chat name> - <sender> [Teams]` for copied history) or
+`query`.
+
 Each result has `id`, `mailbox`, `folder`, `date` (local time), `from`,
 `sender_email`, `to`, `subject`, `has_attachments`, `attachments[]` (`position`,
 `filename`, `size`, `inline`) and `snippet`. With `query`, the snippet shows the matching
@@ -120,6 +127,12 @@ an ISO date like 2026-03-01 or a date-time like 2026-03-01T14:30 (local time).`
 
     Claude calls `search_emails` with `sender="accounting"`, `unread=true`,
     `attachment_ext="pdf"`, `date_from="2026-03-01"`.
+
+??? example "Example request: Teams chats"
+    "What did Alex say about the budget in Teams this week?"
+
+    Claude calls `search_emails` with `folder="Teams"`, `subject="Alex"`,
+    `query="budget"` and `date_from` set to Monday.
 
 ### get_message
 
@@ -196,6 +209,10 @@ There is no `limit` or `offset`.
 the group for senders with no valid address. Recipients with no valid address are
 skipped, so `recipient` and `recipient_domain` have no `(unknown)` group. Any other `group_by` value returns an error that lists the
 valid ones.
+
+In the `Teams` folder ([Teams integration](teams.md)) every email is from your own
+address, so `group_by="sender"` gives one group. Use `folder`, `month`, `week`,
+`weekday` or `hour` there, for example "how many Teams messages per week".
 
 The result is `group_by`, `mailbox`, `total` (matching emails, not recipient
 entries), `distinct` (number of groups), `truncated` (true when there are more
@@ -460,8 +477,11 @@ Files are never overwritten: a duplicate name becomes `name (2).ext`.
 
 ### get_attachment
 
-Saves one attachment of an email to disk and returns its path, file name and
-size.
+Saves one attachment of an email on your Windows PC and returns its Windows path,
+file name, size and a `note`: `Saved on the user's Windows PC. If you can't open this
+path (WSL, container or sandbox, another computer), call attachment_link with the same
+id and filename instead.` When Claude Code runs in WSL, a sandbox or on another
+computer, it uses [`attachment_link`](#attachment_link) instead.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -488,16 +508,20 @@ An attached email that has no file name is listed as `<subject>.msg` (or
 ### save_attachments
 
 Finds emails with the same filters as `search_emails` and saves their attachments
-into one folder. `attachment_name` and `attachment_ext` also choose which
+into one folder on your Windows PC. `attachment_name` and `attachment_ext` also choose which
 attachments are saved. Inline images are skipped unless `include_inline` is true.
-Returns `saved[]`, `failed[]`, `count` (number saved) and a `note` when nothing
-matched or nothing was eligible. Each `saved` entry has `id`, `mailbox`, `position`,
+Returns `saved[]`, `failed[]`, `count` (number saved) and a `note`. Each `saved` entry has `id`, `mailbox`, `position`,
 `filename`, `path` and `size`; each `failed` entry has `id`, `mailbox`, `position`,
 `filename` and `error`. One failure doesn't stop the rest, except when Outlook
 closes or stops responding: then every attachment not yet saved is listed in
-`failed` with that error. Emails are saved newest first. The `note` is `No emails
-matched the filters.` or `<n> email(s) matched, but none had attachments to save.
-Inline attachments are skipped unless include_inline is true.`
+`failed` with that error. Emails are saved newest first. The `note` is one of:
+
+- `No emails matched the filters.`
+- `<n> email(s) matched, but none had attachments to save. Inline attachments are
+  skipped unless include_inline is true.`
+- when files were saved, the same Windows-path note as `get_attachment`: `Saved on
+  the user's Windows PC. If you can't open this path (WSL, container or sandbox,
+  another computer), call attachment_link with the same id and filename instead.`
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -509,9 +533,15 @@ Inline attachments are skipped unless include_inline is true.`
 
 ### attachment_link
 
-Makes a **one-time download link** for one attachment of an email. Use it when Claude
-Code runs in WSL (or any other shell) and should get the attachment as a real file in
-its own working folder, without you copying it over from the Windows side.
+Makes a **one-time download link** for one attachment of an email. Claude uses it
+whenever it doesn't run on your Windows PC (WSL, a container or sandbox, another
+computer) or can't read Windows paths, and whenever it needs to read what an
+attachment says (PDF, Word, Excel), because search results and `get_message` never
+contain attachment content. The file lands as a real file in Claude's own working
+folder, without you copying it over from the Windows side.
+
+Clippy tells every client this up front: its MCP server instructions say to use
+`attachment_link` in those cases right away, without asking you first.
 
 | Tool | Where the file goes | Result |
 |---|---|---|
@@ -524,9 +554,11 @@ shell downloads the file. Nothing about the attachment's content is indexed or p
 into the conversation. `get_attachment` is unchanged and stays the right tool when
 you want the file on the Windows side.
 
-**Setup needed once:** the shell must have `CLIPPY_TOKEN` set, because the download
-needs your auth token as well as the link. See
-[Set CLIPPY_TOKEN in WSL](connect.md#set-clippy_token-for-downloads).
+**No setup needed with Claude Code.** The download needs your auth token as well as
+the link. The `curl` command reads the token from Claude Code's own MCP config on that
+computer (`claude mcp get clippy`), which already has it if Claude can call Clippy at
+all. `CLIPPY_TOKEN` is the fallback, for shells without `claude` or a server not named
+`clippy`. See [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads).
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -549,16 +581,18 @@ Result:
 | `size` | Size in bytes of the copy Clippy made |
 | `expires_at` | When the link stops working: 10 minutes after it was made, in your local time with the offset, for example `2026-11-15T14:35:00+01:00` |
 | `curl` | The command to run in the shell (below) |
-| `note` | `One download only. If curl answers 401, CLIPPY_TOKEN isn't set in this shell: ask the user to copy the auth token from the Clippy tray menu and add export CLIPPY_TOKEN=<token> to ~/.bashrc.` |
+| `note` | What to do if the download fails (below) |
 
 The `curl` command has this shape:
 
 ```bash
-curl -fsS -H "Authorization: Bearer $CLIPPY_TOKEN" -o 'Q3 report.pdf' 'http://127.0.0.1:8765/files/<link token>'
+(t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; for k in "$t" "$CLIPPY_TOKEN"; do [ -n "$k" ] && curl -fsS -H "Authorization: Bearer $k" -o 'Q3 report.pdf' 'http://127.0.0.1:8765/files/<link token>' && exit 0; done; exit 1)
 ```
 
-The real token is never in the result: the shell fills in `$CLIPPY_TOKEN` itself. The
-file name in the command is made safe to put in single quotes: characters Windows
+The real token is never in the result or the conversation: the shell looks it up
+itself and never prints it. It tries the token in Claude Code's config first, then
+`$CLIPPY_TOKEN` if that fails, so an outdated entry in one doesn't block the other.
+Looking up the config takes about 3 seconds. The file name in the command is made safe to put in single quotes: characters Windows
 doesn't allow in file names and every `'` become `_`, and a leading `-` or `.` is
 replaced by `_`, so the name can never be taken for an option or be a hidden file. The file is saved with that name in the folder where the command runs,
 and an existing file with the same name is overwritten by `curl`, so ask Claude to run
@@ -569,9 +603,9 @@ How the link behaves:
 - **One download only.** The first successful request uses the link up. Running the
   same command again gives `404`.
 - **Expires after 10 minutes.** After that the link is gone, even if never used.
-- **Needs both tokens.** The request must carry your bearer token (`$CLIPPY_TOKEN`)
-  and the link token. A request without the bearer token gets `401` and does **not**
-  use the link up.
+- **Needs both tokens.** The request must carry your bearer token and the link
+  token. A request without a valid bearer token gets `401` and does **not** use the
+  link up, so the same command can run again once the token is fixed.
 - **Made at once.** Clippy saves the attachment through Outlook when the link is
   made, not when it is downloaded. The download then works even if Outlook closes
   or gets busy, and Outlook problems show up as normal tool errors instead of a
@@ -583,6 +617,15 @@ How the link behaves:
   [Security](security.md#attachment-download-links).
 - The download is `GET` only (other methods get `405`) and the whole file is
   always sent.
+
+**When the download fails**, the result's `note` tells Claude what to do, so it can fix
+it or tell you right away:
+
+| curl says | Meaning | What the note says to do |
+|---|---|---|
+| `401` | Neither the token in Claude Code's config nor `CLIPPY_TOKEN` was accepted | If `claude mcp list` shows the server with the URL `http://127.0.0.1:<port>/mcp` under a name other than `clippy`, use that name and run again. Otherwise tell you to copy the token line (Settings, Connection, **Copy WSL token line**) into `~/.bashrc` on that computer and restart Claude Code |
+| Can't connect | That computer can't reach `127.0.0.1:<port>` | In WSL: turn on mirrored networking ([Connect](connect.md)). On another computer: forward the port first, for example `ssh -N -L 8765:127.0.0.1:8765 <user>@<windows-pc>` |
+| `404` | The link was used or expired | Ask for a new link |
 
 #### attachment_link limits
 

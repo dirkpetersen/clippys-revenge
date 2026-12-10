@@ -8,7 +8,7 @@ namespace ClippysRevenge.App;
 internal sealed class AttachmentTools(Optional<AttachmentExport> exports, Optional<AttachmentLinkTool> links)
 {
     [McpServerTool(Name = "get_attachment")]
-    [Description("Saves one attachment of an email to disk and returns its path. Use the id from search_emails. Pass filename or position when the email has more than one attachment. save_dir defaults to the user's attachment folder; relative paths go under it; it must be inside an allowed folder.")]
+    [Description("Saves one attachment of an email on the user's Windows PC and returns its Windows path. If you work in WSL, a container or sandbox, or on another computer, or can't read that path, use attachment_link instead. Use the id from search_emails. Pass filename or position when the email has more than one attachment. save_dir defaults to the user's attachment folder; relative paths go under it; it must be inside an allowed folder.")]
     public Task<GetAttachmentResult> GetAttachment(
         [Description("The id of an email, as returned by search_emails.")] string id,
         [Description("File name of the attachment (case-insensitive, whole name).")] string? filename = null,
@@ -18,7 +18,7 @@ internal sealed class AttachmentTools(Optional<AttachmentExport> exports, Option
         exports.Required().GetAsync(id, filename, position, save_dir, cancellationToken);
 
     [McpServerTool(Name = "save_attachments")]
-    [Description("Finds emails with the same filters as search_emails and saves their attachments into one folder (duplicates become 'name (2).ext'). attachment_name and attachment_ext also choose which attachments are saved. Inline images are skipped unless include_inline is true. limit is the number of emails (max 200).")]
+    [Description("Finds emails with the same filters as search_emails and saves their attachments into one folder on the user's Windows PC (duplicates become 'name (2).ext'). If you work in WSL, a container or sandbox, or on another computer, or can't read Windows paths, use attachment_link for each attachment instead. attachment_name and attachment_ext also choose which attachments are saved. Inline images are skipped unless include_inline is true. limit is the number of emails (max 200).")]
     public Task<SaveAttachmentsResult> SaveAttachments(
         [Description("Folder to save into. Empty = the user's attachment folder. Relative paths go under it.")] string? save_dir = null,
         [Description("Free text over subject, body, sender, recipients and attachment file names.")] string? query = null,

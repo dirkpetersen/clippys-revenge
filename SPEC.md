@@ -1775,7 +1775,10 @@ characters) was cut when indexed and ends with the marker line
 `[Clippy indexed only the first 2,000,000 characters of this email.]`
 (§9.2); the COM fallback is not affected by this cap.
 
-### 11.3 `get_attachment(id, filename?, position?, save_dir?)` → `{path, filename, size}`
+### 11.3 `get_attachment(id, filename?, position?, save_dir?)` → `{path, filename, size, note}`
+
+`note` (§31.3) is always `ServerGuide.WindowsPathNote`: the path is on
+the Windows PC; a client that can't read it uses `attachment_link`.
 
 Fetches the attachment live through COM. `save_dir` must pass `PathPolicy`.
 
@@ -1804,7 +1807,10 @@ alternative: a one-time download link instead of a Windows path (§24).
 `attachment_name` and `attachment_ext` also choose *which* attachments get
 saved. Files with the same name are saved as `name (2).ext`.
 
-Returns `{saved[], failed[], count}`.
+Returns `{saved[], failed[], count, note}`. `note` is `No emails matched
+the filters.`, or `<n> email(s) matched, but none had attachments to
+save. …` when nothing was eligible, or (§31.3) `ServerGuide.WindowsPathNote`
+when at least one file was saved; otherwise null.
 
 Details (M7.2): `limit` (clamped 1–200) and `offset` count **emails**, as
 in `search_emails`. An attachment is saved when it matches
@@ -7205,16 +7211,16 @@ and a separate name and description let the model pick the right one
 - Description (pinned in the M17.3 brief) says: returns a one-time link
   that expires in 10 minutes; run the `curl` command in the shell to save
   the file in the current folder; the file content is not returned to
-  you; needs `CLIPPY_TOKEN` in the shell (§24.5).
+  you; until §31, it also said the shell needs `CLIPPY_TOKEN` (§24.5).
+  The current text is in §31.2.
 - Result: `url` = `http://127.0.0.1:<Port>/files/<link token>`,
   `filename` = the attachment's original name, `size` = bytes of the
-  saved copy, `expires_at` = local ISO 8601 with offset, `curl` =
-  `curl -fsS -H "Authorization: Bearer $CLIPPY_TOKEN" -o '<shell name>' '<url>'`,
-  `note` = `One download only. If curl answers 401, CLIPPY_TOKEN isn't set in this shell: ask the user to copy the auth token from the Clippy tray menu and add export CLIPPY_TOKEN=<token> to ~/.bashrc.`
+  saved copy, `expires_at` = local ISO 8601 with offset, `curl` and
+  `note` as in §31.2 (until §31: `curl` used only `$CLIPPY_TOKEN` and the
+  note only told the user to set it).
 - Tool annotations: `ReadOnly = false` (it creates a file),
   `Destructive = false`, `Idempotent = false`, `OpenWorld = false`.
-- Description (`LinkTexts.ToolDescription`, M17.3), exactly:
-  `Makes a one-time download link for one attachment of an email, for use from WSL or another shell. Use the id from search_emails; pass filename or position when the email has more than one attachment. Run the returned curl command in the shell: it saves the file in the current folder. The link works once and expires in 10 minutes. The file content is not returned to you. The shell needs CLIPPY_TOKEN set (see note in the result). To save the file on the Windows side instead, use get_attachment.`
+- Description (`LinkTexts.ToolDescription`): as in §31.2.
 - Code (M17.3): the orchestration is Core `AttachmentLinkTool`
   (`AttachmentLinks.Tool.cs`) behind `IAttachmentLinkSaver` (App:
   `OutlookAttachmentLinkSaver`); the App method
@@ -7400,9 +7406,10 @@ link serves can't change between link and download.
   else on loopback (another Windows user, other WSL processes) can't use
   it. The cost is one setup step: the user puts the token in the WSL
   shell environment, `export CLIPPY_TOKEN=<token>` in `~/.bashrc` (the
-  same secret is already stored in Claude Code's config there). The
-  `curl` command reads it from `$CLIPPY_TOKEN`; the token is never put in
-  a tool result. A regenerated token needs the export updated, like the
+  same secret is already stored in Claude Code's config there). From
+  §31.2 the `curl` command first reads the token from that Claude Code
+  config, so `$CLIPPY_TOKEN` is only the fallback; the token is never put
+  in a tool result. A regenerated token needs the export updated, like the
   MCP config. The Settings → Connection tab shows the export line with
   the token masked, and a **Copy WSL token line** button
   (`export CLIPPY_TOKEN=<token>`). Details (M17.3): the masked line is
@@ -10216,3 +10223,156 @@ Core:
 Live (`[Trait("live","claude")]`): two API calls with the same stable
 system part (at least 2,048 tokens) a few seconds apart; the second
 reports `cache_read > 0`.
+
+## 30. Teams integration (companion, outside the app)
+
+Added 2026-12-04 at the user's request. Goal: Clippy sees Teams chats
+and email from one source, the Outlook mailbox. Clippy itself gains no
+Teams code: chats reach Outlook through a **companion Power Automate
+solution** the user deploys into their own Microsoft 365 account. Every
+§1 rule still holds for the app; nothing in `src/` changes.
+
+### 30.1 Location and scope
+
+- `integrations/teams/`: `Deploy-TeamsChatForwarder.ps1`, `README.md`,
+  `src/Other/*.xml` (solution manifest, two connection references) and
+  `src/Workflows/*.json(.data.xml)` (two cloud flow templates with
+  `__TOKEN__` placeholders). Build output (`out/`, with the user's
+  connection ids) is git-ignored and never committed. No MSBuild project
+  (`.cdsproj`): §1.9 stays one app, one core, one test project.
+- It's not part of the app, the installer, the release zip or CI. The user
+  runs the script once, by hand.
+
+### 30.2 What it does
+
+- **Forwarder flow:** on every new message in a Teams chat the user is
+  in (1:1, group, meeting chat) with at most `MaxMembers` (default 25)
+  members, and not a system event, it emails the user's own address with
+  the subject `<sender> [Teams]`. The body holds sender, sent time, an
+  *Open in Teams* link and the message HTML. If the member count can't
+  be read, the message is forwarded.
+- **Backfill flow (run once, optional):** the last `BackfillDays`
+  (default 90) of chat history, subject `<chat name> - <sender> [Teams]`.
+  It's deployed switched off unless `-Backfill` is given; with it, the flow
+  fires once about 5 minutes after import and a guard stops later runs.
+- **Outlook rule** `Teams chats -> Teams folder` (server-side): subject
+  contains `[Teams]` → move to the top-level folder `Teams` (`-FolderName`)
+  → stop processing rules. The script creates the folder and the rule
+  through COM if they're missing and leaves existing ones unchanged.
+
+### 30.3 Rules for the companion
+
+- The deploy script **attaches to a running classic Outlook only**
+  (`GetActiveObject`) and never starts it (§1.7). Without Outlook it
+  stops, or with `-SkipOutlookRule` the user creates the rule by hand.
+- Teams access is through the Power Automate Teams and Office 365 Outlook
+  connectors in the user's own account (no tenant admin consent). Clippy
+  never sees those connections, their tokens or `pac` sign-ins. §1's "no
+  Graph, no OAuth" applies to Clippy and is unchanged.
+- The forwarded mail is sent by the user's own flow to the user's own
+  mailbox. Clippy still never sends anything (§1.4).
+- The Outlook rule (not Clippy) moves incoming `[Teams]` mail into the
+  folder. Clippy still never moves mail (§1.4).
+
+### 30.4 How Clippy uses the mail
+
+- The user adds the `Teams` folder under Settings → Index
+  (`IndexedFolders`, §5). It's indexed like any other folder: search
+  with `folder="Teams"`, or across all folders.
+- AI drafting (§19) doesn't draft for these mails: only rows in `Inbox`
+  itself are candidates, and even there the `self` rule would skip them,
+  since the sender is the user's own address.
+- Edited or deleted Teams messages aren't updated; channel posts aren't
+  included; files arrive as links only (README "Limitations").
+
+### 30.5 Docs
+
+User guide page `manual/teams.md` ("Teams integration"), linked from
+the Use section of the site nav; `integrations/teams/README.md` is the
+full deploy reference.
+
+## 31. Remote clients know how to get files (attachment_link first)
+
+Added 2026-12-09 at the user's request. Problem seen: Claude Code
+running in WSL (in a sandbox that could read only its project folder)
+used `save_attachments`, got Windows paths it couldn't read, told the
+user to copy files by hand, and only used `attachment_link` after the
+user pointed to it. It also said Clippy "can't read PDF attachments".
+A client must learn up front, from Clippy itself, that `attachment_link`
+is the way to get a file when it isn't on the user's Windows PC, and a
+token problem must come with the fix.
+
+### 31.1 Server instructions
+
+The MCP `initialize` result carries `instructions`
+(`McpServerOptions.ServerInstructions` = `ServerGuide.Instructions`,
+Core). Text, exactly as in `ServerGuide.Instructions`, says:
+Clippy runs on the user's Windows PC with classic Outlook and never
+sends anything; `get_attachment`/`save_attachments` save on that PC and
+return Windows paths; in WSL, a container or sandbox or on another
+computer, or when those paths can't be read, use `attachment_link`
+**right away and without asking**; search results and `get_message`
+never contain attachment content, so to read an attached file, download
+it with `attachment_link` (or `get_attachment` when Windows paths are
+readable); if `curl` fails, follow the result's note (a failed attempt
+doesn't use up the link).
+
+### 31.2 `attachment_link`: token found by itself, fixes in the note
+
+Changes §24.1 and §24.5 (the decision that the download needs both the
+bearer token and the link token stays):
+
+- `curl` (`LinkTexts.Curl`) =
+  `(t="$(claude mcp get clippy 2>/dev/null | sed -n 's/^ *Authorization: Bearer *//p' | tr -d '\r' | head -n 1)"; for k in "$t" "$CLIPPY_TOKEN"; do [ -n "$k" ] && curl -fsS -H "Authorization: Bearer $k" -o '<shell name>' '<url>' && exit 0; done; exit 1)`.
+  The `t=…` part is `LinkTexts.TokenFromClaudeConfig`. Where Claude
+  Code is connected to Clippy, its MCP config holds a valid bearer token
+  (otherwise the tool call wouldn't have worked), so no `CLIPPY_TOKEN`
+  setup is needed. The config token is tried first; when that `curl`
+  fails (for example 401 from a stale config entry, or another MCP
+  client), `$CLIPPY_TOKEN` is tried next. A 401 doesn't use up the link
+  (§24.3), so the second try can still succeed. Empty tokens are
+  skipped; with none, `curl` isn't run and the exit code is 1. The
+  subshell keeps `t` and `k` from outliving the command (POSIX `sh`,
+  works in bash and dash). `claude mcp get` health-checks the server,
+  so a download takes about 3 seconds longer. The token is never
+  printed, never in a tool result and never in the transcript. Clippy itself reads nothing: the user's
+  shell does, from the user's own config, and only the `clippy`
+  server's header (§1.10 is about Claude's own credentials and is
+  unchanged).
+- `note` = `LinkTexts.Note(port)`:
+  `One download only; the link expires in 10 minutes. The command tries Clippy's token from this computer's Claude Code config (claude mcp get clippy), then $CLIPPY_TOKEN. If curl fails with 401, neither was accepted, and the link is still unused. If claude mcp list shows the server with the URL http://127.0.0.1:<port>/mcp under a name other than clippy, put that name in place of clippy and run the command again. Otherwise tell the user right away how to fix it: in the Clippy tray open Settings, Connection, press Copy WSL token line, add that line to ~/.bashrc on this computer and restart Claude Code; then ask for a new link if this one has expired. If curl can't connect, this computer can't reach Clippy at http://127.0.0.1:<port>: in WSL, mirrored networking must be on; on another computer, forward the port first, for example ssh -N -L <port>:127.0.0.1:<port> <user>@<windows-pc>.`
+- Description (`LinkTexts.ToolDescription`), exactly:
+  `Makes a one-time download link for one attachment of an email and returns a curl command that saves it in the shell's current folder. Use it whenever you work in WSL, a container or sandbox, or on another computer than the user's Windows PC, or can't read Windows paths; and use it to read what an attachment says (PDF, Word, Excel and so on), because search_emails and get_message never return attachment content. Use the id from search_emails; pass filename or position when the email has more than one attachment. The link works once and expires in 10 minutes; the file content is not returned to you. The command finds Clippy's token by itself (Claude Code's MCP config, then CLIPPY_TOKEN); if it fails, follow the note in the result. On the user's Windows PC, get_attachment saves the file there instead.`
+- The link URL stays `http://127.0.0.1:<Port>/files/<token>`; another
+  computer reaches it through a same-port forward, as `/mcp`.
+
+### 31.3 Other tool texts
+
+- `get_attachment` result gains `note` = `ServerGuide.WindowsPathNote`
+  (`Saved on the user's Windows PC. If you can't open this path (WSL, container or sandbox, another computer), call attachment_link with the same id and filename instead.`);
+  `save_attachments` uses the same text as `note` when at least one
+  file was saved and no other note applies.
+- Descriptions: `get_attachment` starts `Saves one attachment of an email on the user's Windows PC and returns its Windows path. If you work in WSL, a container or sandbox, or on another computer, or can't read that path, use attachment_link instead.`;
+  `save_attachments` adds `on the user's Windows PC` and
+  `If you work in WSL, a container or sandbox, or on another computer, or can't read Windows paths, use attachment_link for each attachment instead.`;
+  `get_message` ends `Attachment content is not included: to read an attachment, download it with attachment_link (or get_attachment when you can read Windows paths).`
+
+### 31.4 Tests
+
+- The `initialize` result's instructions equal `ServerGuide.Instructions`
+  (MCP client test); the instructions name WSL, another computer,
+  `attachment_link`, "without asking" and that results never contain
+  attachment content.
+- `LinkTexts.Curl`, `TokenFromClaudeConfig`, `Note(port)` (port range
+  checked) and `ToolDescription` pinned; the result's `curl` contains
+  no token.
+- POSIX only (skipped on Windows): the whole command, run by
+  `/bin/bash` and `/bin/sh` with a fake `claude` and a fake `curl` (which
+  records each token and accepts one) on `PATH`: config token used (also
+  with CRLF output) and a stale `CLIPPY_TOKEN` not tried; a stale config
+  token falls back to `CLIPPY_TOKEN`; no `claude` uses `CLIPPY_TOKEN`; no
+  token anywhere runs no `curl` and exits 1; a refused config token with
+  no `CLIPPY_TOKEN` exits 1; nothing is printed and `t` is unset
+  afterwards.
+- `get_attachment` and a successful `save_attachments` carry
+  `WindowsPathNote`.

@@ -333,6 +333,14 @@ treat that as you would any use of an AI assistant with your mail. The optional
 No. There is no Graph API, Entra app registration or OAuth. If Outlook can open
 the mail, Clippy can use it.
 
+## Can Clippy see my Teams chats?
+
+Yes, once they're forwarded into Outlook. The [Teams integration](teams.md) sets up a
+Power Automate flow in your own Microsoft 365 account that emails each chat message to
+you, and an Outlook rule that files them into a **Teams** folder. Add that folder under
+**Settings → Index**, and Claude searches chats and email together. Clippy itself never
+talks to Teams and needs no extra permissions.
+
 ## Can Claude answer "who emails me the most?" or "how much mail do I get per month?"
 
 Yes, in one call. Ask in plain language, for example "top 10 people who emailed me in
@@ -389,15 +397,23 @@ pass, then deletes it. That folder is normally empty.
 
 ## How do I get an attachment into WSL?
 
-Ask Claude Code to fetch it. It uses `attachment_link` and runs the `curl` command it
-gets back. You need `CLIPPY_TOKEN` set in WSL once: see
+Ask Claude Code to fetch it, or just to read it ("what does the PDF in Evan's email
+say?"). It uses `attachment_link` and runs the `curl` command it gets back; Clippy's
+server instructions tell it to do that on its own in WSL, a sandbox or on another
+computer. With Claude Code there's nothing to set up: the command reads the token from
+Claude Code's config. If it ever answers `401`, Claude tells you how to fix it; see
 [Set CLIPPY_TOKEN](connect.md#set-clippy_token-for-downloads).
 
 ## curl says 401 when Claude downloads an attachment
 
-The shell doesn't have your token, or has an old one. Open **Settings, Connection**,
-press **Copy WSL token line** and put the line in `~/.bashrc` in WSL, then
-`source ~/.bashrc`. After **Regenerate auth token** you must do this again. A
+Neither token the command tried was accepted. It tries the one in Claude Code's
+config (`claude mcp get clippy`) first, then `CLIPPY_TOKEN`. Usual causes: the shell
+can't run `claude`, you added Clippy under a name other than `clippy`, or both tokens
+are outdated. Claude follows the note in the result: if `claude mcp list` shows
+Clippy's URL under another name, it runs the command with that name. Otherwise it asks
+you to open **Settings, Connection**, press **Copy WSL token line**, put the line in
+`~/.bashrc` on that computer and restart Claude Code. After **Regenerate auth token**,
+run the new `claude mcp add` command (and update `CLIPPY_TOKEN` if you set one). A
 `401` does not use up the link, so the same command works once the token is right
 (if the 10 minutes haven't passed).
 

@@ -3,6 +3,30 @@
 The full list of releases, with downloads, is on
 [GitHub](https://github.com/dirkpetersen/clippys-revenge/releases).
 
+## v0.1.6 - 2026-12-09
+
+Claude now works with attachments from WSL or another computer without extra setup,
+Teams chats can be forwarded into Outlook, and Cancel in Settings works again.
+
+- **Claude finds attachments on its own, also from WSL or another computer.** Clippy
+  now sends MCP server instructions: in WSL, a sandbox or on another computer, Claude
+  uses `attachment_link` right away instead of saving to Windows folders it can't
+  read, and it knows it can download a PDF, Word or Excel attachment to read it.
+  `get_attachment`, `save_attachments` and `get_message` point to it too.
+- **Download links need no token setup with Claude Code.** The `curl` command reads
+  Clippy's token from Claude Code's own config (`claude mcp get clippy`);
+  `CLIPPY_TOKEN` is only the fallback. When a download fails, the result says what to
+  do: a different server name or the token line for `401`, mirrored networking or an
+  SSH port forward when the computer can't connect. See
+  [attachment_link](tools.md#attachment_link).
+- **Teams integration.** A new companion in
+  [`integrations/teams`](https://github.com/dirkpetersen/clippys-revenge/tree/main/integrations/teams)
+  forwards your Teams chats into a **Teams** folder in Outlook (a Power Automate flow in
+  your own account plus an Outlook rule). Add the folder to the index and Claude searches
+  chats and email together. Clippy itself is unchanged. See [Teams integration](teams.md).
+- **Fixed: Cancel in Settings did nothing.** **Cancel** and Esc now close the Settings
+  window without saving. **Close** in the writing-style **View** window works again too.
+
 ## v0.1.5 - 2026-12-04
 
 Claude Code can now see what Clippy itself did, two log problems are fixed, and AI drafts

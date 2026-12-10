@@ -31,7 +31,7 @@ internal sealed partial class McpTools(ActivityHub hub, OutlookWorker worker, IL
             folder, has_attachment, attachment_name, attachment_ext, unread, mailbox, limit, offset);
 
     [McpServerTool(Name = "get_message", ReadOnly = true, Idempotent = true)]
-    [Description("Returns one email in full (headers, complete body, attachment list) by the id from search_emails. Reads the index first; if the email is not indexed yet, reads it live from Outlook, which needs Outlook to be running. The mailbox is found from the id.")]
+    [Description("Returns one email in full (headers, complete body, attachment list) by the id from search_emails. Reads the index first; if the email is not indexed yet, reads it live from Outlook, which needs Outlook to be running. The mailbox is found from the id. Attachment content is not included: to read an attachment, download it with attachment_link (or get_attachment when you can read Windows paths).")]
     public async Task<MessageDto> GetMessage(
         Optional<MailboxIndexes> index,
         Optional<OutlookMail> outlookMail,
